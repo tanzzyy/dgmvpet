@@ -35,7 +35,7 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.btns button{flex:1 1 40%}
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
-#toast{position:fixed;left:50%;top:20%;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -82,7 +82,8 @@ const SAVE_KEY='dvpet_save_v1';
 // ---------- helpers ----------
 const $=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d');
-const W=320,H=240,SH=314,OY=37;// scenes are drawn 320x240, moved down OY inside the 320x314 screen
+const W=320,H=240,SH=314;let OY=37;// scenes are drawn 320x240, moved down OY inside the 320x314 screen
+// layout: top strip 0-24; with on-screen choices the scene moves up (OY=24) so the choice bar (270-314) and message never cover it
 const now=()=>performance.now();
 const rand=(a,b)=>a+Math.random()*(b-a);
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -258,7 +259,12 @@ async function evolve(){
 // ---------- home scene ----------
 const BG=new Image();BG.src='bg.png';
 const GROUND=228;// home: feet line in scene pixels (on the front grass strip)
-const pet={x:160,dir:1,walk:false,until:0,t0:0,eat:0,food:'',flush:0,happy:0};
+const pet={x:160,dir:1,walk:false,until:0,t0:0,feedT:-1e9,flush:0,happy:0};
+// meat.png: 4 frames of 116x51 (whole, bitten, scraps, bone); poop.png: 4 frames of 112x153 (stink loop), base at the bottom
+const MEAT=new Image();MEAT.src='meat.png';const POOP=new Image();POOP.src='poop.png';
+const FEED_X=110,FEED_MS=2600,MEAT_FRAME_MS=600;
+const feeding=t=>t-pet.feedT<FEED_MS;
+function drawSheet(img,fr,cw,ch,x,bottom,sc,alpha=1){if(!(img.complete&&img.naturalWidth))return false;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,fr*cw,0,cw,ch,x-cw*sc/2,bottom-ch*sc,cw*sc,ch*sc);ctx.restore();return true}
 function drawHome(t){
   const p=S.pet,sl=p&&!p.egg&&isSleep(),dark=sl&&!p.lights;
   if(!drawCover(BG)){ctx.fillStyle='#d9efd0';ctx.fillRect(0,-OY,W,SH);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,SH)}
@@ -266,18 +272,20 @@ function drawHome(t){
   if(!p)return;
   if(p.egg){drawEgg(LINES.find(l=>l.id===p.line),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
   // movement
-  if(!sl&&!p.sick&&!p.injured&&MODE==='home'){
+  if(!sl&&!p.sick&&!p.injured&&MODE==='home'&&!feeding(t)){
     if(t>pet.until){pet.walk=Math.random()<.6;pet.until=t+rand(1500,3500);pet.t0=t;if(Math.random()<.4)pet.dir*=-1}
     const hw=monHalfW(p.folder,BOX[p.stage])+8,lo=Math.max(40,hw),hi=Math.min(W-40,W-hw);
     if(pet.walk){pet.x+=pet.dir*.5;if(pet.x<lo||pet.x>hi){pet.dir*=-1}}
     pet.x=Math.max(lo,Math.min(hi,pet.x));
   }else pet.walk=false;
-  const anim=pet.happy>t?'attack':pet.walk?'walking':'idle';
-  drawMon(p.folder,anim,pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
+  const anim=pet.happy>t?'attack':pet.walk?'walking':'idle',bob=feeding(t)&&t-pet.feedT<MEAT_FRAME_MS*3?-Math.abs(Math.sin((t-pet.feedT)/110))*4:0;
+  drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
-  for(let i=0;i<p.poop;i++)poopAt(285-(i%4)*24,GROUND+8-Math.floor(i/4)*22);
+  for(let i=0;i<p.poop;i++){const x=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(!drawSheet(POOP,Math.floor((t+i*170)/250)%4,112,153,x,b,.22))poopAt(x,b)}
   if(pet.flush>t){const k=1-(pet.flush-t)/900;ctx.fillStyle='rgba(120,180,255,.75)';ctx.fillRect(W*k-40,150,60,80)}
-  if(pet.eat>t){ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillStyle='#7a3b10';const sz=(pet.eat-t)/1200;ctx.globalAlpha=sz;ctx.fillText(pet.food,pet.x+pet.dir*44,GROUND-50);ctx.globalAlpha=1}
+  if(feeding(t)){const e=t-pet.feedT,fr=Math.min(3,Math.floor(e/MEAT_FRAME_MS)),fade=e>FEED_MS-400?(FEED_MS-e)/400:1;
+    const mx=pet.x+monHalfW(p.folder,BOX[p.stage])+26;
+    if(!drawSheet(MEAT,fr,116,51,mx,GROUND+2,.5,fade)){ctx.fillStyle='#a0522d';ctx.fillRect(mx-12,GROUND-14,24,14)}}
   // status icons
   ctx.textAlign='left';ctx.font='bold 13px system-ui';
   let y=18;const tag=(txt,c)=>{ctx.fillStyle=c;const w=ctx.measureText(txt).width+12;ctx.fillRect(8,y-13,w,18);ctx.fillStyle='#fff';ctx.fillText(txt,14,y);y+=22};
@@ -403,7 +411,8 @@ function startTrain(k){
   if(!canAct(true))return;closePanel();
   const p=S.pet;p.hunger--;p.weight=Math.max(1,p.weight-1);
   const def=TRAIN[k];G={k,def,g:def.init(),t0:now()};if(def.start)def.start(G.g);
-  setMode('train',[['quit','Quit','dark']]);msg(def.name+' · trains '+STATN[k]);beep(784);
+  setMode('train',[['quit','Quit','dark']]);msg('');// instructions show in the mini-game's own top bar
+  beep(784);
 }
 function endTrain(tier){
   if(!G)return;const k=G.k;G=null;setMode('home');msg('');
@@ -539,12 +548,13 @@ function eggPanel(){
   const eggs=LINES.map(l=>`<div class="tile"><svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${l.c1}" stroke="#3a2a20" stroke-width="3"/><circle cx="30" cy="38" r="8" fill="${l.c2}"/><circle cx="52" cy="58" r="10" fill="${l.c2}"/><circle cx="34" cy="76" r="7" fill="${l.c2}"/><circle cx="56" cy="28" r="5" fill="${l.c2}"/></svg><b>${l.name}</b><div class="btns"><button class="alt" data-egg="${l.id}">Pick</button></div></div>`).join('');
   openPanel(`<h2>Choose your Digi-Egg</h2><p>Each egg starts a different line.</p><div class="grid">${eggs}</div>`,false);
 }
-function feedPanel(){if(!canAct(false))return;openPanel(`<h2>Feed</h2><div class="btns"><button class="alt" data-feed="meat">Meat<br><small>Hunger +1</small></button><button class="alt" data-feed="protein">Protein<br><small>Random stat +1</small></button></div>`)}
-function feed(k){
-  const p=S.pet;closePanel();
-  if(k==='meat'){if(p.hunger>=4){p.overfeed++;if(p.overfeed>=3){p.sick=true;p.sickT=0;p.overfeed=0;toast('Overfed! It got sick')}else toast('It is full')}else p.hunger++;p.weight++;pet.food='Meat'}
-  else{addStat(pick(STATK),1);p.weight+=2;pet.food='Protein'}
-  pet.eat=now()+1200;beep(660);setTimeout(()=>beep(880),120);save();
+// Feed: no menu, the Digimon moves to its eating spot (facing right) and the meat appears in front of it
+function feedNow(){
+  if(!canAct(false))return;const p=S.pet,t=now();if(feeding(t))return;
+  if(p.hunger>=4){p.overfeed++;if(p.overfeed>=3){p.sick=true;p.sickT=0;p.overfeed=0;toast('Overfed! It got sick')}else toast('It is full, but eats anyway')}
+  else p.hunger++;
+  p.weight++;pet.x=FEED_X;pet.dir=1;pet.walk=false;pet.feedT=t;pet.t0=t;
+  [0,MEAT_FRAME_MS,MEAT_FRAME_MS*2].forEach((d,i)=>setTimeout(()=>beep(620+i*90,.06),d+80));save();
 }
 function trainPanel(){if(!canAct(true))return;setMode('trainsel',[['back','Back','dark']]);msg('Pick a training · uses 1 hunger heart')}
 // training select screen: the 4 buttons from trainbtns.png (4 cells of 300x204), in a 2x2 grid; rects in screen pixels
@@ -575,7 +585,6 @@ document.addEventListener('click',e=>{
   if(d.a){if(MODE!=='home'&&d.a!=='menu'&&d.a!=='storage')return;beep(1200,.03);homeAction(d.a)}
   else if(d.m)modeAction(d.m);
   else if(d.egg){S.pet=newPet(d.egg);closePanel();save();toast('The egg will hatch in about a minute')}
-  else if(d.feed)feed(d.feed);
   else if(d.train)startTrain(d.train);
   else if(d.z)goZone(+d.z);
   else if(d.speed){S.speed=+d.speed;save();menuPanel()}
@@ -587,7 +596,7 @@ function homeAction(a){
   if(a==='storage')return storagePanel();
   if(!p&&a!=='status')return eggPanel();
   switch(a){
-    case 'feed':return feedPanel();
+    case 'feed':return feedNow();
     case 'train':return trainPanel();
     case 'adv':return zonePanel();
     case 'battle':if(canAct(false))startBattle('quick',Math.max(0,S.adv.unlocked-1),false);return;
@@ -628,6 +637,7 @@ function frame(){
   const k=cv.width/W;ctx.setTransform(k,0,0,k,0,0);ctx.imageSmoothingEnabled=false;
   if(!S||!DB){ctx.fillStyle='#1b2a3a';ctx.fillRect(0,0,W,SH);ctx.fillStyle='#fff';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText(DB===false?'Could not load Digimon data':'Loading Digimon data…',160,SH/2);ctx.textAlign='left';if(MSG){ctx.font='12px system-ui';ctx.fillText(MSG,160-ctx.measureText(MSG).width/2,SH/2+24)}}
   else{
+    OY=MODEBTNS.length?24:37;
     ctx.save();ctx.translate(0,OY);
     if(MODE==='evo'&&evo)drawEvo(t);
     else if(MODE==='train'&&G){G.def.update(G.g,dt);if(G)G.def.draw(G.g,t)}
