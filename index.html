@@ -434,7 +434,7 @@ const TRAIN={
     hudText('Attack '+Math.min(8,g.n+1)+'/8   Blocks '+g.score+'   Tap the side it comes from');
     if(g.resT>0)bigText(g.res,g.res==='Hit!'?'#c0392b':'#1e8449')}},
  spd:{name:'Jump Rope',
-  // rope.png: 12 frames of 300x250; frames 11→0 are the rope passing the floor, 5-8 are overhead (drawn behind the Digimon)
+  // rope.png: 12 frames of 300x250; frames 11→0 pass the floor; 1-8 rise behind and over the Digimon (drawn behind), 9-11 come down in front
   init(){return{phase:.45,period:1.25,y:0,vy:0,jumps:0,over:false,res:'',resT:0}},
   update(g,dt){g.resT-=dt;if(g.over)return;
     g.vy+=1000*dt;g.y=Math.min(0,g.y+g.vy*dt);if(g.y===0)g.vy=0;
@@ -446,7 +446,7 @@ const TRAIN={
       if(g.jumps>=25){g.over=true;g.res='Perfect run!';g.resT=1;setTimeout(()=>endTrain('Perfect'),900)}}},
   tap(g){if(!g.over&&g.y===0){g.vy=-330;beep(660,.05)}},
   draw(g,t){if(!drawCover(DOJO))bg('#dbe6f7','#9fb3d6');
-    const fr=Math.floor(g.phase*12)%12,s0=ROPE_S,x0=160-150*s0,y0=DOJO_FLOOR-220*s0,behind=fr>=5&&fr<=8;
+    const fr=Math.floor(g.phase*12)%12,s0=ROPE_S,x0=160-150*s0,y0=DOJO_FLOOR-220*s0,behind=fr>=1&&fr<=8;
     const rope=()=>{if(ROPE.complete&&ROPE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(ROPE,fr*300,0,300,250,x0,y0,300*s0,250*s0);ctx.imageSmoothingEnabled=false}};
     if(behind)rope();
     drawMon(S.pet.folder,g.over&&g.res==='Tripped!'?'faint':'idle',160,DOJO_FLOOR+g.y,Math.min(70,BOX[S.pet.stage]*.7),flipFor(true),g.over?g.t0||(g.t0=now()):G.t0,!g.over);
