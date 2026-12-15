@@ -193,8 +193,9 @@ function tick(dt,off){
     p.hT+=dt;while(p.hT>=HUNGER_INT[st]){p.hT-=HUNGER_INT[st];if(p.hunger>0)p.hunger--}
     p.pT+=dt;while(p.pT>=POOP_INT[st]){p.pT-=POOP_INT[st];p.poop=Math.min(8,p.poop+1);if(p.poop>=8&&!p.sick){p.sick=true;p.sickT=0}}
     if(p.hunger===0){p.zeroT+=dt;if(p.zeroT>=900){p.zeroT=0;mistake(off)}}else p.zeroT=0;
-    p.lightT=0;p.lightMiss=false;p.lights=true;
+    p.lightT=0;p.lightMiss=false;if(p.wasSleep)p.lights=true;
   }else if(p.lights){p.lightT+=dt;if(p.lightT>=900&&!p.lightMiss){p.lightMiss=true;mistake(off)}}
+  p.wasSleep=sl;
   if(p.sick){p.sickT+=dt;if(p.sickT>=1800){p.sickT=0;mistake(off)}}
   if(!p.final&&canEvolveNow(p)&&MODE==='home'&&!off)evolve();
 }
@@ -325,13 +326,14 @@ function lieFrames(f){
   return LIE[f]=idx.length?idx:[last];
 }
 const sickFrame=(f,t)=>n=>{const L=lieFrames(f);if(!L)return n-1;if(L.length<2)return L[0];const span=L.length-1,k=Math.floor(t/SICK_FRAME_MS)%(span*2);return L[k<=span?k:span*2-k]};
+const WAVE=new Image();WAVE.src='wave.png';const FLUSH_MS=1500;
 const FEED_X=110,FEED_MS=2600,MEAT_FRAME_MS=600;
 const feeding=t=>t-pet.feedT<FEED_MS;
 function drawSheet(img,fr,cw,ch,x,bottom,sc,alpha=1){if(!(img.complete&&img.naturalWidth))return false;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,fr*cw,0,cw,ch,x-cw*sc/2,bottom-ch*sc,cw*sc,ch*sc);ctx.restore();return true}
 function drawHome(t){
-  const p=S.pet,sl=p&&!p.egg&&isSleep(),dark=sl&&!p.lights;
+  const p=S.pet,sl=p&&!p.egg&&isSleep(),dark=p&&!p.egg&&!p.lights;
   if(!drawCover(BG)){ctx.fillStyle='#d9efd0';ctx.fillRect(0,-OY,W,SH);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,SH)}
-  if(sl){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,-OY,W,SH)}
+  if(sl||dark){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,-OY,W,SH)}
   if(!p)return;
   if(p.egg){drawEgg(LINES.find(l=>l.id===p.line),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
   // movement
@@ -346,7 +348,10 @@ function drawHome(t){
   else drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
   for(let i=0;i<p.poop;i++){const x=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(!drawSheet(POOP,Math.floor((t+i*170)/250)%4,112,153,x,b,.22))poopAt(x,b)}
-  if(pet.flush>t){const k=1-(pet.flush-t)/900;ctx.fillStyle='rgba(120,180,255,.75)';ctx.fillRect(W*k-40,150,60,80)}
+  if(pet.flush>t){const k=1-(pet.flush-t)/FLUSH_MS,ww=170,wh=ww*202/360,x=-ww+k*(W+ww*1.4),front=x+ww*.85;
+    for(let i=0;i<pet.flushN;i++){const px=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(px>front)drawSheet(POOP,Math.floor(t/250)%4,112,153,px,b,.22)}
+    if(WAVE.complete&&WAVE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(WAVE,x,GROUND+18-wh,ww,wh);ctx.imageSmoothingEnabled=false}
+    else{ctx.fillStyle='rgba(120,180,255,.75)';ctx.fillRect(x,GROUND-60,ww,70)}}
   if(feeding(t)){const e=t-pet.feedT,fr=Math.min(3,Math.floor(e/MEAT_FRAME_MS)),fade=e>FEED_MS-400?(FEED_MS-e)/400:1;
     const mx=pet.x+monHalfW(p.folder,BOX[p.stage])+26;
     if(!drawSheet(MEAT,fr,116,51,mx,GROUND+2,.5,fade)){ctx.fillStyle='#a0522d';ctx.fillRect(mx-12,GROUND-14,24,14)}}
@@ -414,10 +419,16 @@ const TRAIN={
   done(g,ok){if(ok){g.score++;beep(988)}else beep(160,.15,'sawtooth');g.res=ok?'Blocked!':'Hit!';g.resT=.6;g.n++;g.ph='wait';g.pt=.7;g.win=Math.max(.42,g.win-.04);
     if(g.n>=8)setTimeout(()=>endTrain(g.score>=8?'Perfect':g.score>=5?'Good':g.score>=2?'OK':null),500)},
   tap(g,x){if(g.ph!=='fly')return;this.done(g,(x<160?-1:1)===g.side)},
-  draw(g,t){bg('#dbe6f7','#9fb3d6');
-    drawMon(S.pet.folder,g.resT>0&&g.res==='Blocked!'?'attack':'idle',160,200,BOX[S.pet.stage],flipFor(g.side>0),G.t0);
-    if(g.ph==='warn'){ctx.fillStyle='rgba(231,76,60,.35)';ctx.fillRect(g.side<0?0:160,-OY,160,SH)}
-    if(g.ph==='fly'){const k=1-g.pt/g.win,x=g.side<0?10+k*110:310-k*110;ctx.fillStyle='#e67e22';ctx.beginPath();ctx.arc(x,150,12,0,7);ctx.fill()}
+  draw(g,t){if(!drawCover(DOJO))bg('#dbe6f7','#9fb3d6');
+    // turret.png 260x166 points left; right turret as is, left turret mirrored. Muzzle is at (2,32) in the image.
+    const ts=TUR_W/260,th=166*ts,ty=DOJO_FLOOR-th,kick=s=>g.ph==='fly'&&g.side===s&&g.win-g.pt<.12?4:0;
+    const drawT=(x,mir,s)=>{if(!(TURRET.complete&&TURRET.naturalWidth)){ctx.fillStyle='#556';ctx.fillRect(x,ty,TUR_W,th);return}ctx.save();ctx.imageSmoothingEnabled=true;ctx.translate(x+(mir?TUR_W:0)+(mir?-kick(s):kick(s)),ty);ctx.scale(mir?-1:1,1);ctx.drawImage(TURRET,0,0,TUR_W,th);ctx.restore();ctx.imageSmoothingEnabled=false};
+    drawT(2,true,-1);drawT(W-2-TUR_W,false,1);
+    const mz=s=>s<0?{x:2+TUR_W-2*ts,y:ty+32*ts}:{x:W-2-TUR_W+2*ts,y:ty+32*ts};
+    const box=Math.min(70,BOX[S.pet.stage]*.65),tgt={x:160,y:DOJO_FLOOR-box*.45};
+    drawMon(S.pet.folder,g.resT>0&&g.res==='Blocked!'?'attack':'idle',160,DOJO_FLOOR,box,flipFor(g.side>0),G.t0);
+    if(g.ph==='warn'){const m=mz(g.side),r=6+Math.sin(t/40)*3;ctx.fillStyle='rgba(255,170,40,.85)';ctx.beginPath();ctx.arc(m.x,m.y,r,0,7);ctx.fill()}
+    if(g.ph==='fly'){const k=1-g.pt/g.win,m=mz(g.side),x=m.x+(tgt.x-m.x)*k*.85,y=m.y+(tgt.y-m.y)*k*.85;ctx.fillStyle='#2b2b33';ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill();ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.arc(x-2,y-2,2.5,0,7);ctx.fill()}
     hudText('Attack '+Math.min(8,g.n+1)+'/8   Blocks '+g.score+'   Tap the side it comes from');
     if(g.resT>0)bigText(g.res,g.res==='Hit!'?'#c0392b':'#1e8449')}},
  spd:{name:'Dash',
@@ -456,18 +467,20 @@ const TRAIN={
         if(on){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.45;ctx.drawImage(MEMKEYS,k.sx,0,k.w,k.h,r.x,y,r.w,r.h);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'}}
       else{ctx.fillStyle=k.c;ctx.fillRect(r.x,y,r.w,r.h)}});
     ctx.imageSmoothingEnabled=false;
-    drawMon(S.pet.folder,'idle',160,236,Math.min(90,BOX[S.pet.stage]),flipFor(true),G.t0);
+    drawMon(S.pet.folder,'idle',160,MEM_FLOOR+16,Math.min(90,BOX[S.pet.stage]),flipFor(true),G.t0);
     hudText('Round '+Math.min(3,g.round+1)+'/3 · '+(g.ph==='input'?'Your turn: repeat it':'Watch…'));
     if(g.resT>0)bigText(g.res,g.res==='Wrong'?'#c0392b':'#1e8449')}}
 };
 // dojo layout (scene pixels): Digimon feet on the wooden floor, bag hung from the beam, timing bar top-left clear of the bag
 const DOJO_FLOOR=236,BAG_Y=22,PBAR=[16,34,156];
 const IMPACT_AT=.55,BAG_FRAME_MS=80;// tweak: when in the attack the punch lands (0–1), and sandbag frame speed
+const MEM_FLOOR=226;// scene y where the table legs touch the floor
 // Memory table (618x236) and its 4 buttons: sx = x in memkeys.png, ox/oy = position on the table, all in file pixels
 const MEMTABLE=new Image();MEMTABLE.src='memtable.png';const MEMKEYS=new Image();MEMKEYS.src='memkeys.png';
-const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=200-236*MEM_S;// table pushed back: bottom edge at y=200, leaving floor in front
+const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=MEM_FLOOR-236*MEM_S;// table legs on the wooden floor
 const MEM_KEYS=[{c:'#e74c3c',sx:0,ox:70,oy:15,w:115,h:73},{c:'#f1c40f',sx:115,ox:432,oy:15,w:115,h:73},{c:'#3498db',sx:231,ox:41,oy:93,w:127,h:79},{c:'#2ecc71',sx:358,ox:449,oy:93,w:127,h:79}];
 const memKeyRect=k=>({x:MEM_X+k.ox*MEM_S,y:MEM_Y+k.oy*MEM_S,w:k.w*MEM_S,h:k.h*MEM_S});
+const TURRET=new Image();TURRET.src='turret.png';const TUR_W=84;
 const DOJO=new Image();DOJO.src='dojo.png';const BAG=new Image();BAG.src='sandbag.png';
 function drawCover(img){if(!(img.complete&&img.naturalWidth))return false;const s=Math.max(W/img.naturalWidth,SH/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,(W-w)/2,-OY+(SH-h)/2,w,h);ctx.imageSmoothingEnabled=false;return true}
 function bg(a,b){ctx.fillStyle=a;ctx.fillRect(0,-OY,W,SH);ctx.fillStyle=b;ctx.fillRect(0,196,W,SH)}
@@ -649,10 +662,28 @@ function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,...effStats(p),bond:
 function netSend(m){try{NET?.conn?.open&&NET.conn.send(m)}catch(e){}}
 function netClose(){if(!NET)return;const n=NET;NET=null;try{n.conn?.close()}catch(e){}try{n.peer?.destroy()}catch(e){}}
 function netLost(why){if(!NET&&!(B&&B.ctx==='pvp')&&!C)return;netClose();if((B&&B.ctx==='pvp')||C||['netlobby','coop','cbattle'].includes(MODE)){B=null;C=null;setMode('home');msg('')}closePanel();toast(why||'Connection lost')}
-function soloCoopPanel(kind){
-  const adv=kind==='adv';
-  openPanel(`<h2>${adv?'Adventure':'Battle'}</h2><div class="btns"><button class="alt" data-p="solo_${kind}">Solo<br><small>${adv?'Explore a zone on your own':'Fight a Digimon you have met'}</small></button>
-   <button class="alt" data-p="coop_${kind}">Co-op<br><small>${adv?'Explore with a friend':'Battle a friend'}</small></button></div>`);
+// pop-up art is 640x341; button areas in those pixels: Solo, Co-op, Close
+const POPIMG={adv:new Image(),battle:new Image()};POPIMG.adv.src='popup_adv.png';POPIMG.battle.src='popup_battle.png';
+const POP_BTN={solo:[42,104,263,101],coop:[332,104,263,101],close:[39,231,562,73]};
+const POP_W=304;let POP=null;
+function soloCoopPanel(kind){POP={kind,t0:now(),down:null};beep(880,.04)}
+function popRect(k){const s0=POP_W/640,x0=(W-POP_W)/2,y0=(SH-341*s0)/2,r=POP_BTN[k];return[x0+r[0]*s0,y0+r[1]*s0,r[2]*s0,r[3]*s0]}
+function drawPopup(t){
+  if(!POP)return;ctx.fillStyle='rgba(8,12,24,.55)';ctx.fillRect(0,0,W,SH);
+  const img=POPIMG[POP.kind],s0=POP_W/640,h=341*s0,x0=(W-POP_W)/2,y0=(SH-h)/2,e=Math.min(1,(t-POP.t0)/140),sc=.9+.1*e;
+  ctx.save();ctx.translate(W/2,SH/2);ctx.scale(sc,sc);ctx.translate(-W/2,-SH/2);ctx.globalAlpha=e;
+  if(img.complete&&img.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(img,x0,y0,POP_W,h);ctx.imageSmoothingEnabled=false}
+  else{rrect(x0,y0,POP_W,h,12,'#fffaf3');ctx.fillStyle='#23140c';ctx.font='bold 16px system-ui';ctx.fillText(POP.kind==='adv'?'Adventure':'Battle',x0+16,y0+30);
+    for(const k of['solo','coop','close']){const r=popRect(k);rrect(r[0],r[1],r[2],r[3],8,k==='close'?'#3a3550':'#ffd34d');ctx.fillStyle=k==='close'?'#fff':'#23140c';ctx.textAlign='center';ctx.fillText(k==='solo'?'Solo':k==='coop'?'Co-op':'Close',r[0]+r[2]/2,r[1]+r[3]/2+5);ctx.textAlign='left'}}
+  if(POP.down&&t-POP.downT<160){const r=popRect(POP.down);ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(r[0],r[1],r[2],r[3])}
+  ctx.restore();
+}
+function popTap(x,sy){
+  const k=['solo','coop','close'].find(k=>{const r=popRect(k);return x>=r[0]&&x<=r[0]+r[2]&&sy>=r[1]&&sy<=r[1]+r[3]});
+  if(!k)return;POP.down=k;POP.downT=now();beep(1200,.03);const kind=POP.kind;
+  setTimeout(()=>{POP=null;if(k==='close')return;if(!canAct(false))return;
+    if(k==='solo'){if(kind==='battle')startBattle('quick',Math.max(0,S.adv.unlocked-1),false);else zonePanel()}
+    else hostJoinPanel(kind)},150);
 }
 function hostJoinPanel(kind){
   const adv=kind==='adv';
@@ -1001,6 +1032,7 @@ document.addEventListener('click',e=>{
   else if(d.p)panelAction(d.p);
 });
 function homeAction(a){
+  if(POP){POP=null;if(a==='battle'||a==='adv')return}
   const p=S.pet;
   if(a==='menu')return menuPanel();
   if(a==='storage')return storagePanel();
@@ -1010,7 +1042,7 @@ function homeAction(a){
     case 'train':return trainPanel();
     case 'adv':if(canAct(false))soloCoopPanel('adv');return;
     case 'battle':if(canAct(false))soloCoopPanel('battle');return;
-    case 'clean':if(!p||p.egg)return;if(!p.poop)return toast('Already clean');p.poop=0;pet.flush=now()+900;beep(300,.3,'sine',.08);save();return;
+    case 'clean':if(!p||p.egg)return;if(!p.poop)return toast('Already clean');pet.flushN=p.poop;p.poop=0;pet.flush=now()+FLUSH_MS;beep(300,.3,'sine',.08);setTimeout(()=>beep(220,.4,'sine',.06),300);save();return;
     case 'med':if(!p||p.egg)return;if(!p.sick&&!p.injured)return toast('Not needed');p.sick=false;p.injured=false;p.sickT=0;jingle([523,784]);toast('All better!');save();return;
     case 'lights':if(!p||p.egg)return;p.lights=!p.lights;toast('Lights '+(p.lights?'on':'off'));save();return;
     case 'status':return statusPanel();
@@ -1048,6 +1080,7 @@ function panelAction(a){
 }
 cv.addEventListener('pointerdown',e=>{
   const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,sy=(e.clientY-r.top)/r.height*SH,y=sy-OY;
+  if(POP){popTap(x,sy);return}
   const b=MODEBTNS.find(b=>b.r&&x>=b.r[0]&&x<=b.r[0]+b.r[2]&&sy>=b.r[1]&&sy<=b.r[1]+b.r[3]);
   if(b){pressed={id:b.id,t:now()};beep(1200,.03);modeAction(b.id);return}
   if(MODE==='trainsel'){const c=TSEL.find(c=>x>=c.x&&x<=c.x+c.w&&sy>=c.y&&sy<=c.y+c.h);if(c){pressed={id:'t_'+c.k,t:now()};beep(1200,.03);setTimeout(()=>{if(MODE==='trainsel')startTrain(c.k)},140)}return}
@@ -1071,7 +1104,7 @@ function frame(){
     else if(MODE==='netlobby'||MODE==='coop')drawCoop(t);
     else if(MODE==='cbattle')drawCoopBattle(t);
     else drawHome(t);
-    ctx.restore();drawScreenUI(t);
+    ctx.restore();drawScreenUI(t);drawPopup(t);
   }
   updateDevice();requestAnimationFrame(frame);
 }
