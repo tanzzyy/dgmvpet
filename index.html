@@ -6,61 +6,57 @@
 <title>Digi V-Pet</title>
 <meta name="theme-color" content="#1b2a4a">
 <style>
-:root{--shell:#f26b2a;--shell2:#b9481a;--btn:#fff4e8;--ink:#23140c;--night:#1b2a4a}
+:root{--ink:#23140c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
-html,body{margin:0;height:100%;background:var(--night);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);overscroll-behavior:none;user-select:none;-webkit-user-select:none}
-#app{max-width:460px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;justify-content:center;padding:14px}
-#shell{background:radial-gradient(circle at 30% 20%,#ff9a5c,var(--shell) 45%,var(--shell2));border-radius:38px;padding:16px;box-shadow:inset 0 -6px 0 rgba(0,0,0,.18),0 18px 40px rgba(0,0,0,.45);position:relative}
-#title{color:#fff;font-weight:800;letter-spacing:.5px;text-align:center;font-size:15px;margin:0 0 8px;text-shadow:0 1px 0 rgba(0,0,0,.3)}
-#bezel{background:#2b2b33;border-radius:18px;padding:10px;box-shadow:inset 0 3px 8px rgba(0,0,0,.6)}
-canvas{display:block;width:100%;aspect-ratio:4/3;border-radius:8px;background:#cfe3c4;touch-action:manipulation;image-rendering:pixelated}
-#hud{color:#e8e8ee;font-size:13px;display:flex;justify-content:space-between;gap:8px;padding:6px 2px 0}
-.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 0}
-button{font:600 14px system-ui,sans-serif;border:0;border-radius:14px;background:var(--btn);color:var(--ink);min-height:46px;padding:6px 8px;box-shadow:0 3px 0 rgba(0,0,0,.25);cursor:pointer}
-button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
-button:disabled{opacity:.45}
-button.alt{background:#ffd34d}
-button.dark{background:#3a3550;color:#fff}
-#foot{display:flex;gap:8px;margin-top:10px}#foot button{flex:1;min-height:40px;font-size:13px;background:rgba(255,255,255,.85)}
-#msg{color:#fff;font-size:14px;min-height:20px;text-align:center;margin-top:8px;text-shadow:0 1px 0 rgba(0,0,0,.3)}
-#mode{display:none}
+html,body{margin:0;height:100%;background:#15171c;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+#app{min-height:100%;display:flex;align-items:center;justify-content:center}
+#device{position:relative;width:min(100vw,calc(100dvh*756/1344),520px);container-type:inline-size}
+#device>img{display:block;width:100%;position:relative;z-index:2;pointer-events:none}
+#cv{position:absolute;z-index:1;left:10.9%;top:16.3%;width:78.1%;height:43.2%;background:#000;touch-action:manipulation}
+.hs{position:absolute;z-index:3;background:transparent;border:0;border-radius:12%;padding:0;cursor:pointer;transition:background .08s,transform .08s}
+.hs:active,.hs.down{background:rgba(40,20,0,.22);transform:scale(.97)}
+#clock{position:absolute;z-index:3;left:81.4%;top:4.6%;width:10.8%;height:2.8%;display:flex;align-items:center;justify-content:center;color:#a9dfe6;font:700 5.4cqw/1 system-ui,sans-serif;letter-spacing:.02em;pointer-events:none}
+#batt{position:absolute;z-index:3;left:9.7%;top:5.42%;width:4.4%;height:1.28%;display:flex;gap:6%;pointer-events:none}
+#batt i{flex:1;border-radius:1px;background:#a9dfe6;opacity:.15}#batt i.on{opacity:1}#batt.low i.on{background:#ff6b6b}
+#led{position:absolute;z-index:3;left:80.5%;top:2.25%;width:1.5%;aspect-ratio:1;border-radius:50%;pointer-events:none;opacity:0}
+#led.on{animation:blink .8s steps(1) infinite;background:#ff4d4d;box-shadow:0 0 2cqw 0.6cqw rgba(255,60,60,.8)}
+@keyframes blink{50%{opacity:0}0%{opacity:1}}
+button{font:600 14px system-ui,sans-serif;border:0;border-radius:14px;background:#fff4e8;color:var(--ink);min-height:46px;padding:6px 8px;box-shadow:0 3px 0 rgba(0,0,0,.25);cursor:pointer}
+button.hs{box-shadow:none;min-height:0}
+button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background:#3a3550;color:#fff}
 #panel{position:fixed;inset:0;background:rgba(10,14,30,.72);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
 #card{background:#fffaf3;border-radius:22px;max-width:420px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
 #card h2{margin:0 0 10px;font-size:22px}#card p{margin:6px 0;line-height:1.45}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin:10px 0}
 .tile{background:#fff;border:2px solid #f1dcc8;border-radius:16px;padding:8px;text-align:center;font-size:13px}
 .tile img{width:72px;height:72px;object-fit:contain;image-rendering:pixelated}
-.bar{height:10px;background:#eee;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--shell)}
+.bar{height:10px;background:#eee;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:#f26b2a}
 .st{display:grid;grid-template-columns:70px 1fr 64px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.btns button{flex:1 1 40%}
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
-#toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;top:20%;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div id="app">
-  <div id="shell">
-    <p id="title">DIGI V-PET</p>
-    <div id="bezel">
-      <canvas id="cv" width="320" height="240"></canvas>
-      <div id="hud"><span id="hudL">Loading…</span><span id="hudR"></span></div>
-    </div>
-    <div id="home">
-      <div class="row">
-        <button data-a="feed">Feed</button><button data-a="train">Train</button><button data-a="adv">Adventure</button><button data-a="battle">Battle</button>
-      </div>
-      <div class="row">
-        <button data-a="clean">Clean</button><button data-a="med">Medicine</button><button data-a="lights">Lights</button><button data-a="status">Status</button>
-      </div>
-    </div>
-    <div id="mode"><div class="row" id="modeRow"></div></div>
-    <div id="msg"></div>
-    <div id="foot"><button data-a="storage">Storage</button><button data-a="menu">Menu</button></div>
-  </div>
-</div>
+<div id="app"><div id="device">
+  <canvas id="cv"></canvas>
+  <img src="device.png" alt="">
+  <div id="clock">--:--</div><div id="batt"><i></i><i></i><i></i><i></i></div><div id="led"></div>
+  <!-- tap areas over the drawn buttons (percent of device.png 1512x2688) -->
+  <button class="hs" data-a="feed" aria-label="Feed" style="left:10.5%;top:65.7%;width:15.2%;height:8.67%"></button>
+  <button class="hs" data-a="train" aria-label="Train" style="left:31.35%;top:65.7%;width:15.7%;height:8.67%"></button>
+  <button class="hs" data-a="adv" aria-label="Adventure" style="left:52.98%;top:65.7%;width:15.3%;height:8.67%"></button>
+  <button class="hs" data-a="battle" aria-label="Battle" style="left:73.8%;top:65.7%;width:15.7%;height:8.67%"></button>
+  <button class="hs" data-a="clean" aria-label="Clean" style="left:10.5%;top:77.6%;width:15.2%;height:8.67%"></button>
+  <button class="hs" data-a="med" aria-label="Medicine" style="left:31.35%;top:77.6%;width:15.7%;height:8.67%"></button>
+  <button class="hs" data-a="lights" aria-label="Lights" style="left:53.04%;top:77.6%;width:15.2%;height:8.67%"></button>
+  <button class="hs" data-a="status" aria-label="Status" style="left:73.8%;top:77.6%;width:15.7%;height:8.67%"></button>
+  <button class="hs" data-a="storage" aria-label="Storage" style="left:10.05%;top:90.88%;width:37.3%;height:4.2%;border-radius:8%"></button>
+  <button class="hs" data-a="menu" aria-label="Menu" style="left:52.65%;top:90.88%;width:37.3%;height:4.2%;border-radius:8%"></button>
+</div></div>
 <div id="panel"><div id="card"></div></div>
 <div id="toast"></div>
 <script>
@@ -86,7 +82,7 @@ const SAVE_KEY='dvpet_save_v1';
 // ---------- helpers ----------
 const $=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d');
-const W=320,H=240;
+const W=320,H=240,SH=314,OY=37;// scenes are drawn 320x240, moved down OY inside the 320x314 screen
 const now=()=>performance.now();
 const rand=(a,b)=>a+Math.random()*(b-a);
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -178,23 +174,38 @@ function advance(dtReal){
 // ---------- UI basics ----------
 let MODE='home',toastT=0;
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>e.style.display='none',2200)}
-function msg(t){$('msg').textContent=t||''}
+let MSG='',MODEBTNS=[],pressed={id:'',t:0};
+function msg(t){MSG=t||''}
 function openPanel(html,closable=true){$('card').innerHTML=html+(closable?'<div class="btns"><button class="dark" data-p="close">Close</button></div>':'');$('panel').style.display='flex'}
 function closePanel(){$('panel').style.display='none'}
-function setMode(m,buttons){
-  MODE=m;
-  $('home').style.display=m==='home'?'block':'none';
-  $('mode').style.display=m==='home'?'none':'block';
-  if(buttons)$('modeRow').innerHTML=buttons.map(b=>`<button data-m="${b[0]}" class="${b[2]||''}">${b[1]}</button>`).join('');
-  $('modeRow').style.gridTemplateColumns=`repeat(${(buttons||[1]).length},minmax(0,1fr))`;
-}
+// in a mode, its choices are drawn on the screen itself; the device buttons only work at home
+function setMode(m,buttons){MODE=m;MODEBTNS=m==='home'?[]:(buttons||[]).map(b=>({id:b[0],label:b[1],cls:b[2]||''}))}
 function hearts(n){return '♥'.repeat(n)+'♡'.repeat(4-n)}
-function updateHud(){
-  const p=S?.pet;
-  if(!p){$('hudL').textContent=DB?'Choose an egg':'Loading…';$('hudR').textContent='';return}
-  if(p.egg){$('hudL').textContent='Digi-Egg';$('hudR').textContent='Hatching in '+Math.max(0,Math.ceil(EGG_TIME-p.eggT))+'s';return}
-  $('hudL').textContent=nameOf(p.folder)+' · '+(STAGES[p.stage]||'');
-  $('hudR').textContent=hearts(p.hunger)+(S.speed>1?'  '+S.speed+'×':'');
+function needsAttn(p){if(!p||p.egg)return false;const sl=isSleep();return p.hunger===0||p.poop>=3||p.sick||p.injured||(sl&&p.lights)||p.final}
+function rrect(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.fill()}
+function wrap(t,maxW){const out=[];let line='';for(const w of t.split(' ')){const tryL=line?line+' '+w:w;if(ctx.measureText(tryL).width>maxW&&line){out.push(line);line=w}else line=tryL}if(line)out.push(line);return out.slice(0,2)}
+function drawScreenUI(t){
+  const p=S?.pet;let L='',Rt='';
+  if(!p)L=DB?'Choose an egg':'Loading…';
+  else if(p.egg){L='Digi-Egg';Rt='Hatching in '+Math.max(0,Math.ceil(EGG_TIME-p.eggT))+'s'}
+  else{L=nameOf(p.folder)+' · '+(STAGES[p.stage]||'');Rt=hearts(p.hunger)}
+  if(S&&S.speed>1)Rt+='  '+S.speed+'×';
+  ctx.fillStyle='rgba(8,16,26,.6)';ctx.fillRect(0,0,W,24);
+  ctx.font='bold 12px system-ui';ctx.textAlign='left';ctx.fillStyle='#fff';ctx.fillText(L,8,16);
+  ctx.textAlign='right';ctx.fillStyle='#ff9b9b';ctx.fillText(Rt,W-8,16);ctx.textAlign='left';
+  let by=SH;
+  if(MODEBTNS.length){by=SH-44;const n=MODEBTNS.length,gap=6,w=(W-gap*(n+1))/n;
+    ctx.fillStyle='rgba(8,16,26,.55)';ctx.fillRect(0,by,W,44);
+    MODEBTNS.forEach((b,i)=>{const x=gap+i*(w+gap),y=by+6,dn=pressed.id===b.id&&t-pressed.t<150;b.r=[x,y,w,32];
+      rrect(x,y+(dn?2:0),w,32,9,b.cls==='alt'?'#ffd34d':b.cls==='dark'?'#3a3550':'#fff4e8');
+      ctx.fillStyle=b.cls==='dark'?'#fff':'#23140c';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText(b.label,x+w/2,y+21+(dn?2:0));ctx.textAlign='left'})}
+  if(MSG){ctx.font='bold 11px system-ui';const ls=wrap(MSG,W-16),h=ls.length*14+8;
+    ctx.fillStyle='rgba(8,16,26,.6)';ctx.fillRect(0,by-h,W,h);ctx.fillStyle='#fff';ls.forEach((l,i)=>ctx.fillText(l,8,by-h+15+i*14))}
+}
+function updateDevice(){
+  const d=new Date();$('clock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  const p=S?.pet,h=p&&!p.egg?p.hunger:0;[...$('batt').children].forEach((e,i)=>e.classList.toggle('on',i<h));$('batt').classList.toggle('low',h<=1);
+  $('led').classList.toggle('on',needsAttn(p));
 }
 function canAct(needHunger){
   const p=S.pet;
@@ -247,9 +258,8 @@ const BG=new Image();BG.src='bg.png';
 const pet={x:160,dir:1,walk:false,until:0,t0:0,eat:0,food:'',flush:0,happy:0};
 function drawHome(t){
   const p=S.pet,sl=p&&!p.egg&&isSleep(),dark=sl&&!p.lights;
-  if(BG.complete&&BG.naturalWidth){const s=H/BG.naturalHeight,w=BG.naturalWidth*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(BG,(W-w)/2,0,w,H);ctx.imageSmoothingEnabled=false}
-  else{ctx.fillStyle='#d9efd0';ctx.fillRect(0,0,W,H);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,70)}
-  if(sl){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,0,W,H)}
+  if(!drawCover(BG)){ctx.fillStyle='#d9efd0';ctx.fillRect(0,-OY,W,SH);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,SH)}
+  if(sl){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,-OY,W,SH)}
   if(!p)return;
   if(p.egg){drawEgg(LINES.find(l=>l.id===p.line),160,190,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
   // movement
@@ -285,7 +295,7 @@ function drawEgg(L,cx,by,s){
 // ---------- evolution scene ----------
 function drawEvo(t){
   const k=(t-evo.t0)/3200;
-  ctx.fillStyle=Math.floor(t/90)%2?'#ffffff':'#ffe9a8';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=Math.floor(t/90)%2?'#ffffff':'#ffe9a8';ctx.fillRect(0,-OY,W,SH);
   ctx.strokeStyle='rgba(255,170,40,.6)';ctx.lineWidth=4;
   for(let i=0;i<10;i++){const a=i/10*6.28+t/300;ctx.beginPath();ctx.moveTo(160,140);ctx.lineTo(160+Math.cos(a)*220,140+Math.sin(a)*220);ctx.stroke()}
   const showNew=k>.55||(k>.2&&Math.floor(t/(160-k*120))%2);
@@ -329,7 +339,7 @@ const TRAIN={
   tap(g,x){if(g.ph!=='fly')return;this.done(g,(x<160?-1:1)===g.side)},
   draw(g,t){bg('#dbe6f7','#9fb3d6');
     drawMon(S.pet.folder,g.resT>0&&g.res==='Blocked!'?'attack':'idle',160,200,BOX[S.pet.stage],flipFor(g.side>0),G.t0);
-    if(g.ph==='warn'){ctx.fillStyle='rgba(231,76,60,.35)';ctx.fillRect(g.side<0?0:160,0,160,H)}
+    if(g.ph==='warn'){ctx.fillStyle='rgba(231,76,60,.35)';ctx.fillRect(g.side<0?0:160,-OY,160,SH)}
     if(g.ph==='fly'){const k=1-g.pt/g.win,x=g.side<0?10+k*110:310-k*110;ctx.fillStyle='#e67e22';ctx.beginPath();ctx.arc(x,150,12,0,7);ctx.fill()}
     hudText('Attack '+Math.min(8,g.n+1)+'/8   Blocks '+g.score+'   Tap the side it comes from');
     if(g.resT>0)bigText(g.res,g.res==='Hit!'?'#c0392b':'#1e8449')}},
@@ -344,7 +354,7 @@ const TRAIN={
   draw(g,t){bg('#cdeefd','#8cc46b');ctx.fillStyle='#6fa957';for(let x=-(g.off%40);x<W;x+=40)ctx.fillRect(x,196,20,4);
     for(const o of g.obs){ctx.fillStyle=o.hit?'#999':'#7f5539';ctx.fillRect(o.x-10,196-o.h,20,o.h)}
     drawMon(S.pet.folder,'walking',70,196+g.y,BOX[S.pet.stage]*.8,flipFor(true),G.t0);
-    if(g.flash>0){ctx.fillStyle='rgba(255,0,0,.2)';ctx.fillRect(0,0,W,H)}
+    if(g.flash>0){ctx.fillStyle='rgba(255,0,0,.2)';ctx.fillRect(0,-OY,W,SH)}
     hudText('Time '+Math.ceil(g.time)+'s   Bumps '+g.hits+'   Tap to jump')}},
  mnd:{name:'Memory',
   init(){return{round:0,score:0,seq:[],i:0,ph:'show',pt:.8,lit:-1,res:'',resT:0}},
@@ -357,8 +367,8 @@ const TRAIN={
   next(g,ok){if(ok)g.score++;g.res=ok?'Correct!':'Wrong';g.resT=.8;g.round++;g.ph='wait';
     if(g.round>=3)setTimeout(()=>endTrain(g.score===3?'Perfect':g.score===2?'Good':g.score===1?'OK':null),700);else setTimeout(()=>{if(G&&G.g===g)this.start(g)},900)},
   draw(g){
-    if(!drawCover(DOJO)){ctx.fillStyle='#3a2a20';ctx.fillRect(0,0,W,H)}
-    ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(0,0,W,H);
+    if(!drawCover(DOJO)){ctx.fillStyle='#3a2a20';ctx.fillRect(0,-OY,W,SH)}
+    ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(0,-OY,W,SH);
     const tableOK=MEMTABLE.complete&&MEMTABLE.naturalWidth,keysOK=MEMKEYS.complete&&MEMKEYS.naturalWidth;
     ctx.imageSmoothingEnabled=true;
     if(tableOK)ctx.drawImage(MEMTABLE,MEM_X,MEM_Y,618*MEM_S,236*MEM_S);
@@ -380,8 +390,8 @@ const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=200-236*MEM_S;// table pushed back: bo
 const MEM_KEYS=[{c:'#e74c3c',sx:0,ox:70,oy:15,w:115,h:73},{c:'#f1c40f',sx:115,ox:432,oy:15,w:115,h:73},{c:'#3498db',sx:231,ox:41,oy:93,w:127,h:79},{c:'#2ecc71',sx:358,ox:449,oy:93,w:127,h:79}];
 const memKeyRect=k=>({x:MEM_X+k.ox*MEM_S,y:MEM_Y+k.oy*MEM_S,w:k.w*MEM_S,h:k.h*MEM_S});
 const DOJO=new Image();DOJO.src='dojo.png';const BAG=new Image();BAG.src='sandbag.png';
-function drawCover(img){if(!(img.complete&&img.naturalWidth))return false;const s=Math.max(W/img.naturalWidth,H/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,(W-w)/2,(H-h)/2,w,h);ctx.imageSmoothingEnabled=false;return true}
-function bg(a,b){ctx.fillStyle=a;ctx.fillRect(0,0,W,H);ctx.fillStyle=b;ctx.fillRect(0,196,W,44)}
+function drawCover(img){if(!(img.complete&&img.naturalWidth))return false;const s=Math.max(W/img.naturalWidth,SH/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,(W-w)/2,-OY+(SH-h)/2,w,h);ctx.imageSmoothingEnabled=false;return true}
+function bg(a,b){ctx.fillStyle=a;ctx.fillRect(0,-OY,W,SH);ctx.fillStyle=b;ctx.fillRect(0,196,W,SH)}
 function hudText(t){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,0,W,22);ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.textAlign='left';ctx.fillText(t,8,15)}
 function bigText(t,c){ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.lineWidth=6;ctx.strokeStyle='#fff';ctx.strokeText(t,160,80);ctx.fillStyle=c;ctx.fillText(t,160,80);ctx.textAlign='left'}
 function startTrain(k){
@@ -584,25 +594,30 @@ function panelAction(a){
   if(a==='reset2'){S=newState();save();closePanel();setMode('home');msg('');eggPanel()}
 }
 cv.addEventListener('pointerdown',e=>{
-  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
+  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,sy=(e.clientY-r.top)/r.height*SH,y=sy-OY;
+  const b=MODEBTNS.find(b=>b.r&&x>=b.r[0]&&x<=b.r[0]+b.r[2]&&sy>=b.r[1]&&sy<=b.r[1]+b.r[3]);
+  if(b){pressed={id:b.id,t:now()};beep(1200,.03);modeAction(b.id);return}
   if(MODE==='train'&&G)G.def.tap(G.g,x,y);
   else if(MODE==='home'&&S?.pet&&!S.pet.egg){pet.happy=now()+600;pet.t0=now();beep(990,.04)}
 });
-
 // ---------- loops ----------
 let lastReal=Date.now(),lastFrame=now();
 function frame(){
   const t=now(),dt=Math.min(.05,(t-lastFrame)/1000);lastFrame=t;
-  ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);ctx.imageSmoothingEnabled=false;
-  if(!S||!DB){ctx.fillStyle='#d9efd0';ctx.fillRect(0,0,W,H);ctx.fillStyle='#333';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText(DB===false?'Could not load Digimon data':'Loading Digimon data…',160,120);ctx.textAlign='left'}
-  else if(MODE==='evo'&&evo)drawEvo(t);
-  else if(MODE==='train'&&G){G.def.update(G.g,dt);if(G)G.def.draw(G.g,t)}
-  else if(MODE==='battle'&&B)drawBattle(t);
-  else if(MODE==='adv')drawAdv(t);
-  else drawHome(t);
-  updateHud();requestAnimationFrame(frame);
+  const k=cv.width/W;ctx.setTransform(k,0,0,k,0,0);ctx.imageSmoothingEnabled=false;
+  if(!S||!DB){ctx.fillStyle='#1b2a3a';ctx.fillRect(0,0,W,SH);ctx.fillStyle='#fff';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText(DB===false?'Could not load Digimon data':'Loading Digimon data…',160,SH/2);ctx.textAlign='left';if(MSG){ctx.font='12px system-ui';ctx.fillText(MSG,160-ctx.measureText(MSG).width/2,SH/2+24)}}
+  else{
+    ctx.save();ctx.translate(0,OY);
+    if(MODE==='evo'&&evo)drawEvo(t);
+    else if(MODE==='train'&&G){G.def.update(G.g,dt);if(G)G.def.draw(G.g,t)}
+    else if(MODE==='battle'&&B)drawBattle(t);
+    else if(MODE==='adv')drawAdv(t);
+    else drawHome(t);
+    ctx.restore();drawScreenUI(t);
+  }
+  updateDevice();requestAnimationFrame(frame);
 }
-function resize(){const r=cv.getBoundingClientRect(),d=Math.min(3,window.devicePixelRatio||1);cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}
+function resize(){const r=cv.getBoundingClientRect(),d=Math.min(3,window.devicePixelRatio||1);cv.width=Math.round(r.width*d);cv.height=Math.round(r.width*d*SH/W)}
 window.addEventListener('resize',resize);
 setInterval(()=>{if(!S||!DB)return;const n=Date.now(),d=(n-lastReal)/1000;lastReal=n;advance(d)},250);
 setInterval(save,5000);
