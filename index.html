@@ -364,10 +364,10 @@ const TRAIN={
     if(tableOK)ctx.drawImage(MEMTABLE,MEM_X,MEM_Y,618*MEM_S,236*MEM_S);
     MEM_KEYS.forEach((k,q)=>{const r=memKeyRect(k),on=g.lit===q;
       if(on){ctx.fillStyle='rgba(255,255,220,.55)';ctx.beginPath();ctx.ellipse(r.x+r.w/2,r.y+r.h/2,r.w*.75,r.h*.85,0,0,7);ctx.fill()}
-      ctx.globalAlpha=on?1:.55;
-      if(keysOK)ctx.drawImage(MEMKEYS,k.sx,0,k.w,k.h,r.x,r.y+(on?2:0),r.w,r.h);
-      else{ctx.fillStyle=k.c;ctx.fillRect(r.x,r.y,r.w,r.h)}
-      ctx.globalAlpha=1});
+      const y=r.y+(on?2:0);
+      if(keysOK){ctx.drawImage(MEMKEYS,k.sx,0,k.w,k.h,r.x,y,r.w,r.h);
+        if(on){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.45;ctx.drawImage(MEMKEYS,k.sx,0,k.w,k.h,r.x,y,r.w,r.h);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'}}
+      else{ctx.fillStyle=k.c;ctx.fillRect(r.x,y,r.w,r.h)}});
     ctx.imageSmoothingEnabled=false;
     drawMon(S.pet.folder,'idle',160,236,Math.min(90,BOX[S.pet.stage]),flipFor(true),G.t0);
     hudText('Round '+Math.min(3,g.round+1)+'/3 · '+(g.ph==='input'?'Your turn: repeat it':'Watch…'));
@@ -376,7 +376,7 @@ const TRAIN={
 const IMPACT_AT=.55,BAG_FRAME_MS=80;// tweak: when in the attack the punch lands (0–1), and sandbag frame speed
 // Memory table (618x236) and its 4 buttons: sx = x in memkeys.png, ox/oy = position on the table, all in file pixels
 const MEMTABLE=new Image();MEMTABLE.src='memtable.png';const MEMKEYS=new Image();MEMKEYS.src='memkeys.png';
-const MEM_S=312/618,MEM_X=4,MEM_Y=H-236*MEM_S;
+const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=200-236*MEM_S;// table pushed back: bottom edge at y=200, leaving floor in front
 const MEM_KEYS=[{c:'#e74c3c',sx:0,ox:70,oy:15,w:115,h:73},{c:'#f1c40f',sx:115,ox:432,oy:15,w:115,h:73},{c:'#3498db',sx:231,ox:41,oy:93,w:127,h:79},{c:'#2ecc71',sx:358,ox:449,oy:93,w:127,h:79}];
 const memKeyRect=k=>({x:MEM_X+k.ox*MEM_S,y:MEM_Y+k.oy*MEM_S,w:k.w*MEM_S,h:k.h*MEM_S});
 const DOJO=new Image();DOJO.src='dojo.png';const BAG=new Image();BAG.src='sandbag.png';
