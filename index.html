@@ -37,6 +37,7 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
 #toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
+.dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.dex .tile img{width:60px;height:60px}.tile.unk img{filter:brightness(0);opacity:.35}.tile.unk{color:#999}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -146,7 +147,7 @@ const jingle=(ns,gap=110)=>ns.forEach((n,i)=>setTimeout(()=>beep(n,.1),i*gap));
 
 // ---------- state ----------
 let S=null;
-function newState(){return{v:1,pet:null,storage:[],adv:{unlocked:1,zone:0,step:0},speed:1,sound:true,facesRight:false,last:Date.now()}}
+function newState(){return{v:1,pet:null,storage:[],dex:{},adv:{unlocked:1,zone:0,step:0},speed:1,sound:true,facesRight:false,last:Date.now()}}
 function newPet(line){return{line,folder:null,stage:-1,egg:true,eggT:0,stageT:0,age:0,hunger:3,hT:0,weight:5,pow:0,grd:0,spd:0,mnd:0,bond:50,mistakes:0,battles:0,wins:0,poop:0,pT:0,sick:false,sickT:0,injured:false,zeroT:0,lights:true,lightT:0,lightMiss:false,overfeed:0,final:false,evolving:false,born:Date.now()}}
 function save(){if(!S)return;S.last=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}}
 function load(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY));if(s&&s.v===1)return s}catch(e){}return null}
@@ -225,9 +226,10 @@ function addStat(k,n){const p=S.pet,c=CAPS[p.stage]||999;p[k]=Math.min(c,p[k]+n)
 
 // ---------- hatch / evolve ----------
 let evo=null;
+function addDex(f){if(!f)return;S.dex=S.dex||{};if(!S.dex[f]){S.dex[f]=Date.now();return true}return false}
 function hatch(){
   const p=S.pet,L=LINES.find(l=>l.id===p.line);
-  p.egg=false;p.folder=L.path[0];p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
+  p.egg=false;p.folder=L.path[0];addDex(p.folder);p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
   jingle([523,659,784,1046]);toast(nameOf(p.folder)+' hatched!');save();
 }
 function wantedAttr(p){
@@ -250,7 +252,7 @@ async function evolve(){
   evo={from:p.folder,to:target,t0:now()};MODE='evo';msg('Digivolving…');
   jingle([392,523,659,784,1046,1318],140);
   setTimeout(()=>{
-    p.folder=target;p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
+    p.folder=target;addDex(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
     p.evolving=false;evo=null;MODE='home';msg('');
     if(!nextCands(target,p.stage).length&&!(L&&L.path[p.stage+1]))p.final=true;
     toast('Digivolved into '+nameOf(target)+'!'+(p.final?' Final form!':''));save();
@@ -440,6 +442,7 @@ async function pickOpp(stage){
 function oppStats(zone,boss){const c=CAPS[S.pet.stage];const fr=(.12+zone*.16)*(boss?1.35:1);const o={};STATK.forEach(k=>o[k]=Math.max(1,Math.round(c*fr*rand(.75,1.25))));return o}
 const maxHP=s=>Math.round(20+(s.pow+s.grd+s.spd+s.mnd)*.4);
 async function startBattle(ctxName,zone,boss){
+  FX=[];
   const p=S.pet;msg('Finding an opponent…');
   const f=await pickOpp(p.stage);if(!f){msg('');toast('No opponent found');return}
   const os=oppStats(zone,boss),ms={pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd};
@@ -465,6 +468,13 @@ function choose(pk){
   d=d?Math.max(1,Math.round(d)):0;
   const why=pk===op?'Both chose '+PN[pk]+', the faster one strikes':PN[wp]+' beats '+PN[wp===pk?op:pk];
   B.picks=[pk,op];B.ph='anim';win.anim='attack';win.at=now();
+  // effects: Guard winner flashes a shield; Special fires an energy ball; impact burst when the hit lands
+  const T=now(),wx=win===me?85:235,lx=win===me?235:85,col=ATTR_COL[attrOf(win.f)]||'#ffffff',crit=note===' Critical!';
+  if(wp==='guard')FX.push({k:'shield',x:wx,t0:T,dur:700});
+  if(wp==='special')FX.push({k:'ball',x0:wx,x1:lx,c:col,t0:T+300,dur:550});
+  if(d)FX.push({k:'burst',x:lx,c:wp==='special'?col:'#fff3b0',big:crit,t0:T+880,dur:450});
+  else FX.push({k:'ghost',who:lose,t0:T+820,dur:420});
+  if(crit){FX.push({k:'shake',t0:T+880,dur:320});FX.push({k:'text',x:lx,txt:'CRITICAL!',t0:T+880,dur:700})}
   msg('You: '+PN[pk]+' · Foe: '+PN[op]+' → '+why+'.'+note);beep(win===me?880:220,.1);
   setTimeout(()=>{if(!B)return;lose.hp=Math.max(0,lose.hp-d);B.dmg={who:lose,n:d,t:now()};win.anim='idle';win.at=now();if(d)beep(120,.08,'square',.08);
     if(lose.hp<=0){lose.anim='faint';lose.at=now();B.ph='end';setTimeout(()=>endBattle(lose===o),1600)}else B.ph='choose'},900);
@@ -483,11 +493,37 @@ function endBattle(won){
   if(b.boss&&won&&b.ctx==='adv'){setMode('home');msg('')}
   openPanel(`<h2>${won?'You win!':'You lost'}</h2><p>${esc(txt)}</p><p style="opacity:.6">Battles this stage: ${p.wins}/${p.battles} won</p>`);
 }
+const ATTR_COL={Virus:'#ff7a2e',Vaccine:'#4aa8ff',Data:'#4ade80',Free:'#ffffff'};
+let FX=[];
+const bodyY=()=>200-Math.min(110,BOX[S.pet.stage])*.5;
+function drawFX(t,phase){
+  FX=FX.filter(f=>t<f.t0+f.dur);
+  for(const f of FX){const e=(t-f.t0)/f.dur;if(e<0)continue;
+    if(phase==='back'&&f.k==='shield'){const r=34+e*10;ctx.save();ctx.globalAlpha=(1-e)*.8;ctx.strokeStyle='#bfe6ff';ctx.lineWidth=4;ctx.fillStyle='rgba(120,200,255,.25)';ctx.beginPath();ctx.ellipse(f.x,bodyY(),r,r*1.15,0,0,7);ctx.fill();ctx.stroke();
+      ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(f.x,bodyY(),r*.7,-2.4,-0.8);ctx.stroke();ctx.restore()}
+    if(phase!=='front')continue;
+    if(f.k==='ball'){const x=f.x0+(f.x1-f.x0)*e,y=bodyY()-Math.sin(e*Math.PI)*18;ctx.save();
+      for(let i=4;i>0;i--){ctx.globalAlpha=.18;ctx.fillStyle=f.c;ctx.beginPath();ctx.arc(x-(f.x1-f.x0)*.04*i,y,9-i,0,7);ctx.fill()}
+      ctx.globalAlpha=1;ctx.fillStyle=f.c;ctx.shadowColor=f.c;ctx.shadowBlur=14;ctx.beginPath();ctx.arc(x,y,9,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,4,0,7);ctx.fill();ctx.restore()}
+    if(f.k==='burst'){const R=(f.big?46:32)*(.4+e),y=bodyY();ctx.save();ctx.globalAlpha=1-e;
+      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(f.x,y,R*.45*(1-e*.5),0,7);ctx.fill();
+      ctx.strokeStyle=f.c;ctx.lineWidth=3;
+      for(let i=0;i<10;i++){const a=i/10*6.283+(f.t0%7),r0=R*.5,r1=R*(1+(i%3)*.15);ctx.beginPath();ctx.moveTo(f.x+Math.cos(a)*r0,y+Math.sin(a)*r0);ctx.lineTo(f.x+Math.cos(a)*r1,y+Math.sin(a)*r1);ctx.stroke()}
+      ctx.restore()}
+    if(f.k==='ghost'){const c=f.who,x=c===B?.me?85:235,dir=c===B?.me?-1:1;ctx.save();
+      for(let i=1;i<=2;i++)drawMon(c.f,'idle',x+dir*i*10*Math.sin(e*Math.PI),200,Math.min(110,BOX[S.pet.stage]),flipFor(c===B.me),c.at,true,.28/i);
+      ctx.restore();ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.strokeStyle='#1d2a3a';ctx.lineWidth=4;ctx.globalAlpha=1-e;ctx.strokeText('Dodge!',x,bodyY()-40-e*12);ctx.fillText('Dodge!',x,bodyY()-40-e*12);ctx.globalAlpha=1;ctx.textAlign='left'}
+    if(f.k==='text'){ctx.save();ctx.globalAlpha=1-e;ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.fillStyle='#e67e22';const y=bodyY()-48-e*16;ctx.strokeText(f.txt,f.x,y);ctx.fillText(f.txt,f.x,y);ctx.restore()}
+  }
+}
 function drawBattle(t){
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
   const z=ZONES[B.zone]||ZONES[0];bg(z.sky,z.g);
   const box=Math.min(110,BOX[S.pet.stage]);
+  drawFX(t,'back');
   drawMon(B.me.f,B.me.anim,85,200,box,flipFor(true),B.me.at,B.me.anim!=='faint');
   drawMon(B.op.f,B.op.anim,235,200,box*(B.boss?1.15:1),flipFor(false),B.op.at,B.op.anim!=='faint');
+  drawFX(t,'front');ctx.restore();
   const hp=(c,x,al)=>{ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,8,140,34);ctx.fillStyle='#fff';ctx.font='bold 11px system-ui';ctx.textAlign=al;ctx.fillText(nameOf(c.f)+'  '+c.hp+'/'+c.max,al==='left'?x+6:x+134,21);
     ctx.fillStyle='#444';ctx.fillRect(x+6,27,128,8);ctx.fillStyle=c.hp/c.max>.3?'#2ecc71':'#e74c3c';ctx.fillRect(x+6,27,128*c.hp/c.max,8)};
   hp(B.me,8,'left');hp(B.op,172,'right');ctx.textAlign='left';
@@ -547,9 +583,19 @@ function statusPanel(){
    ${p.final?'<div class="btns"><button class="alt" data-p="store">Send to Storage &amp; get a new egg</button></div>':''}`);
 }
 function fmt(s){s=Math.max(0,s/S.speed);if(s<90)return Math.ceil(s)+'s';if(s<5400)return Math.round(s/60)+' min';if(s<172800)return (s/3600).toFixed(1)+' h';return (s/86400).toFixed(1)+' days'}
+function tabs(on){return `<div class="btns" style="margin:0 0 6px">${[['storage','Storage'],['dex','Digidex']].map(([k,n])=>`<button data-p="tab_${k}" class="${on===k?'alt':''}">${n}</button>`).join('')}</div>`}
 function storagePanel(){
-  const t=S.storage.length?S.storage.map(s=>`<div class="tile"><img alt="" src="${esc(fpath(s.folder,'idle',0))}"><div><b>${esc(nameOf(s.folder))}</b></div><div style="opacity:.6">${esc(s.stage)} · ${esc(s.date)}</div></div>`).join(''):'<p>No Digimon in storage yet. Raise one to its final form, then send it here from Status.</p>';
-  openPanel(`<h2>Storage</h2><div class="grid">${t}</div>`);
+  const t=S.storage.length?S.storage.map(s=>`<div class="tile"><img alt="" loading="lazy" src="${esc(fpath(s.folder,'idle',0))}"><div><b>${esc(nameOf(s.folder))}</b></div><div style="opacity:.6">${esc(s.stage)} · ${esc(s.date)}</div></div>`).join(''):'<p>No Digimon in storage yet. Raise one to its final form, then send it here from Status.</p>';
+  openPanel(tabs('storage')+`<h2>Storage</h2><div class="grid">${t}</div>`);
+}
+// Digidex: every Digimon in the data, grouped by stage; ones you have raised show in colour, the rest as silhouettes
+function dexPanel(){
+  const dex=S.dex||{},all=Object.keys(DB).filter(f=>stageIdx(f)>=0);
+  const got=all.filter(f=>dex[f]).length;
+  const sec=STAGES.map((st,i)=>{const fs=all.filter(f=>stageIdx(f)===i).sort((a,b)=>(!!dex[b])-(!!dex[a])||nameOf(a).localeCompare(nameOf(b)));if(!fs.length)return'';
+    return `<h3 style="margin:14px 0 4px;font-size:16px">${st} <span style="opacity:.55;font-weight:500">${fs.filter(f=>dex[f]).length}/${fs.length}</span></h3><div class="grid dex">${fs.map(f=>{const k=!!dex[f];
+      return `<div class="tile${k?'':' unk'}"><img alt="" loading="lazy" src="${esc(fpath(f,'idle',0))}" onerror="this.parentNode.remove()"><div><b>${k?esc(nameOf(f)):'???'}</b></div></div>`}).join('')}</div>`}).join('');
+  openPanel(tabs('dex')+`<h2>Digidex</h2><p><b>${got}</b> of ${all.length} raised. Raise more to fill it in.</p>${sec}`);
 }
 function eggPanel(){
   const eggs=LINES.map(l=>`<div class="tile"><svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${l.c1}" stroke="#3a2a20" stroke-width="3"/><circle cx="30" cy="38" r="8" fill="${l.c2}"/><circle cx="52" cy="58" r="10" fill="${l.c2}"/><circle cx="34" cy="76" r="7" fill="${l.c2}"/><circle cx="56" cy="28" r="5" fill="${l.c2}"/></svg><b>${l.name}</b><div class="btns"><button class="alt" data-egg="${l.id}">Pick</button></div></div>`).join('');
@@ -622,6 +668,8 @@ function modeAction(m){
 function panelAction(a){
   if(a==='close'){closePanel();return}
   if(a==='store'){const p=S.pet;S.storage.push({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString()});S.pet=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
+  if(a==='tab_storage'){storagePanel();return}
+  if(a==='tab_dex'){dexPanel();return}
   if(a==='sound'){S.sound=!S.sound;save();menuPanel();return}
   if(a==='flip'){S.facesRight=!S.facesRight;save();toast('Sprites flipped');return}
   if(a==='export'){const c=btoa(unescape(encodeURIComponent(JSON.stringify(S))));$('saveTxt').value=c;try{navigator.clipboard.writeText(c).then(()=>toast('Save code copied'),()=>{})}catch(e){}return}
@@ -664,7 +712,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 
 async function boot(){
   resize();requestAnimationFrame(frame);
-  S=load()||newState();
+  S=load()||newState();S.dex=S.dex||{};if(S.pet&&S.pet.folder)addDex(S.pet.folder);(S.storage||[]).forEach(x=>addDex(x.folder));
   for(const b of BASES){try{const r=await fetch(b+'digimon.json');if(!r.ok)continue;const j=await r.json();DB={};
     if(Array.isArray(j))j.forEach(e=>{if(e&&e.folder)DB[e.folder]=e});else Object.entries(j).forEach(([k,e])=>{DB[e.folder||k]=e});
     BASE=b;break}catch(e){}}
