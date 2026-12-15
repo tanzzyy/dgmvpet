@@ -38,7 +38,8 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
 #toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
-.dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.tile canvas.thumb{display:block;width:72px;height:72px;margin:0 auto;image-rendering:pixelated}.dex .tile canvas.thumb{width:64px;height:64px}.tile.unk canvas{opacity:.45}.tile.unk{color:#999}
+.dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.dex button.tile{font:inherit;min-height:0;box-shadow:none;border-radius:16px;cursor:pointer;color:inherit}
+.tile canvas.thumb{display:block;width:72px;height:72px;margin:0 auto;image-rendering:pixelated}.dex .tile canvas.thumb{width:64px;height:64px}.tile.unk canvas{opacity:.45}.tile.unk{color:#999}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -67,7 +68,12 @@ textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;borde
 const BASES=['https://raw.githubusercontent.com/dannyphang/digimon-up-sprites/main/','https://cdn.jsdelivr.net/gh/dannyphang/digimon-up-sprites@main/'];
 const STAGES=['Baby I','Baby II','Rookie','Champion','Ultimate','Mega','Mega+'];
 const CAPS=[10,30,100,250,500,999,999];
-const STAGE_DUR=[600,43200,86400,172800,259200,259200,Infinity];
+const STAGE_DUR=[600,21600,64800,108000,151200,259200,Infinity];// Baby I 10m, Baby II 6h, Rookie 18h, Champion 30h, Ultimate 42h → Mega in ~4 days
+// ---------- levels: battles give EXP; evolving from Rookie on also needs a level (same for every Digimon) ----------
+const LEVEL_REQ=[0,0,15,30,45,60,Infinity];// index = current stage
+const LV_STAT=2;// each level adds this much to every stat
+const expNeed=l=>10+l*6;// EXP from level l to l+1
+const winExp=(st,zone,boss)=>Math.round(8*(st+1)*(1+.25*(zone||0))*(boss?3:1));
 const HUNGER_INT=[180,1800,3600,4200,4800,5400,5400];
 const POOP_INT=[300,2400,4800,4800,5400,6000,6000];
 const BOX=[64,76,96,112,124,134,134];
@@ -77,6 +83,14 @@ const LINES=[
  {id:'tailmon',name:'Tailmon line',path:['yukimibotamon','nyaromon','salamon'],c1:'#fbf8ff',c2:'#9b7be0'},
  {id:'guilmon',name:'Guilmon line',path:['jyarimon','gigimon','guilmon'],c1:'#fff4f2',c2:'#d8323c'}];
 const ZONES=[{n:'Forest',sky:'#a8dcae',g:'#4f9a4a'},{n:'Desert',sky:'#f7dca6',g:'#d9a441'},{n:'Volcano',sky:'#f2a487',g:'#6b2f22'},{n:'Sea',sky:'#97d6f2',g:'#2a6fb0'},{n:'Sky',sky:'#d6e9ff',g:'#f4f8ff'}];
+const ZONE_TYPES=[['plant','vegetation','insect','bug','beast','mammal','animal','fairy'],['reptile','dinosaur','rock','mineral','machine','cyborg','android','mine','sand'],['dragon','fire','flame','demon','evil','dark','undead','ghost','virus'],['aquatic','sea','fish','water','ice','mollusk','crustacean','marine'],['bird','avian','angel','holy','wind','sky','cherub','seraph']];
+let ZONE_OF={};
+function sortZones(){ZONE_OF={};const hash=t=>[...t].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+  for(const f of Object.keys(DB)){const ty=en(DB[f].type).toLowerCase();let z=ZONE_TYPES.findIndex(ks=>ks.some(k=>ty.includes(k)));if(z<0)z=hash(f)%ZONE_TYPES.length;ZONE_OF[f]=z}}
+// starter pool for solo battles: the 3 most common evolution targets of each stage
+let STARTERS=new Set();
+function pickStarters(){const n={};for(const f of Object.keys(DB))for(const t of DB[f].evolves_to||[])if(typeof t==='string'&&DB[t])n[t]=(n[t]||0)+1;
+  STARTERS=new Set();STAGES.forEach((_,i)=>Object.keys(DB).filter(f=>stageIdx(f)===i).sort((a,b)=>(n[b]||0)-(n[a]||0)).slice(0,3).forEach(f=>STARTERS.add(f)))}
 const STATK=['pow','grd','spd','mnd'],STATN={pow:'Power',grd:'Guard',spd:'Speed',mnd:'Mind'};
 const GAIN={Perfect:5,Good:3,OK:1};
 const SAVE_KEY='dvpet_save_v1';
@@ -149,7 +163,7 @@ const jingle=(ns,gap=110)=>ns.forEach((n,i)=>setTimeout(()=>beep(n,.1),i*gap));
 // ---------- state ----------
 let S=null;
 function newState(){return{v:1,pet:null,storage:[],dex:{},adv:{unlocked:1,zone:0,step:0},speed:1,sound:true,facesRight:false,last:Date.now()}}
-function newPet(line){return{line,folder:null,stage:-1,egg:true,eggT:0,stageT:0,age:0,hunger:3,hT:0,weight:5,pow:0,grd:0,spd:0,mnd:0,bond:50,mistakes:0,battles:0,wins:0,poop:0,pT:0,sick:false,sickT:0,injured:false,zeroT:0,lights:true,lightT:0,lightMiss:false,overfeed:0,final:false,evolving:false,born:Date.now()}}
+function newPet(line){return{line,lv:1,exp:0,folder:null,stage:-1,egg:true,eggT:0,stageT:0,age:0,hunger:3,hT:0,weight:5,pow:0,grd:0,spd:0,mnd:0,bond:50,mistakes:0,battles:0,wins:0,poop:0,pT:0,sick:false,sickT:0,injured:false,zeroT:0,lights:true,lightT:0,lightMiss:false,overfeed:0,final:false,evolving:false,born:Date.now()}}
 function save(){if(!S)return;S.last=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}}
 function load(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY));if(s&&s.v===1)return s}catch(e){}return null}
 
@@ -169,7 +183,7 @@ function tick(dt,off){
     p.lightT=0;p.lightMiss=false;p.lights=true;
   }else if(p.lights){p.lightT+=dt;if(p.lightT>=900&&!p.lightMiss){p.lightMiss=true;mistake(off)}}
   if(p.sick){p.sickT+=dt;if(p.sickT>=1800){p.sickT=0;mistake(off)}}
-  if(!p.final&&p.stageT>=STAGE_DUR[st]&&MODE==='home'&&!off)evolve();
+  if(!p.final&&canEvolveNow(p)&&MODE==='home'&&!off)evolve();
 }
 function advance(dtReal){
   const off=dtReal>120;if(off)offlineMiss=0;
@@ -223,30 +237,42 @@ function canAct(needHunger){
   if(needHunger&&p.hunger<1){toast('Too hungry! Feed it first');return false}
   return true;
 }
+const eff=(p,k)=>p[k]+(p.lv||1)*LV_STAT;
+const effStats=p=>({pow:eff(p,'pow'),grd:eff(p,'grd'),spd:eff(p,'spd'),mnd:eff(p,'mnd')});
+function addExp(n){const p=S.pet;if(!p||p.egg)return'';p.exp+=n;let up=0;while(p.exp>=expNeed(p.lv)){p.exp-=expNeed(p.lv);p.lv++;up++}if(up){setTimeout(()=>{jingle([784,988,1175]);toast('Level up! Lv '+p.lv)},400)}return' +'+n+' EXP'+(up?' · Level up to Lv '+p.lv+'!':'')}
 function addStat(k,n){const p=S.pet,c=CAPS[p.stage]||999;p[k]=Math.min(c,p[k]+n)}
 
 // ---------- hatch / evolve ----------
 let evo=null;
+// intel on a Digimon unlocks by how many times you have defeated it
+const INTEL_AT=[1,5,10];
+function intelNote(f){const n=S.kills?.[f]||0;return INTEL_AT.includes(n)?' New intel on '+nameOf(f)+' in the Digidex!':''}
 function addDex(f){if(!f)return;S.dex=S.dex||{};if(!S.dex[f]){S.dex[f]=Date.now();return true}return false}
 function hatch(){
   const p=S.pet,L=LINES.find(l=>l.id===p.line);
   p.egg=false;p.folder=L.path[0];addDex(p.folder);p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
   jingle([523,659,784,1046]);toast(nameOf(p.folder)+' hatched!');save();
 }
-function wantedAttr(p){
-  const v=STATK.map(k=>[k,p[k]]).sort((a,b)=>b[1]-a[1]);
-  if(v[0][1]===0||v[0][1]-v[1][1]<=v[0][1]*.1)return 'Free';
-  return {pow:'Virus',grd:'Vaccine',spd:'Data',mnd:'Data'}[v[0][0]];
+// Each Digimon's evolution requirements are made from its data, the same every time:
+// key stat by attribute (Virus→Power, Vaccine→Guard, Data→Speed or Mind, Free→any) at a % of the stage cap, battles this stage, max care mistakes.
+// For every Digimon, its easiest next form is the fallback: no requirements, so it always evolves once time and level are met.
+const hashOf=t=>[...t].reduce((a,c)=>(a*131+c.charCodeAt(0))>>>0,17);
+function reqOf(t){
+  const st=stageIdx(t),from=Math.max(0,st-1),h=hashOf(t),at=attrOf(t);
+  const key=at==='Virus'?'pow':at==='Vaccine'?'grd':at==='Data'?(h%2?'spd':'mnd'):STATK[h%4];
+  const pct=.3+(h%7)*.05,need=Math.round(CAPS[from]*pct+LEVEL_REQ[from]*LV_STAT*.5);
+  return{key,need,battles:3+(h>>3)%4*from,mistakes:Math.max(0,3-((h>>5)%4)),score:pct*10+((h>>3)%4)};
 }
+function fallbackOf(src,cands){return cands.slice().sort((a,b)=>reqOf(a).score-reqOf(b).score||a.localeCompare(b))[0]}
+function meets(p,t){const r=reqOf(t);return eff(p,r.key)>=r.need&&p.battles>=r.battles&&p.mistakes<=r.mistakes}
+function canEvolveNow(p){return p.stageT>=STAGE_DUR[p.stage]&&(p.lv||1)>=LEVEL_REQ[p.stage]}
 async function evolve(){
   const p=S.pet;p.evolving=true;
   const L=LINES.find(l=>l.id===p.line),next=p.stage+1;let target=null;
   if(L&&L.path[next]&&await hasSprite(L.path[next]))target=L.path[next];
   if(!target){
-    const c=nextCands(p.folder,p.stage);let pool=c;
-    if(p.mistakes<4){const a=wantedAttr(p),m=c.filter(t=>attrOf(t).toLowerCase().includes(a.toLowerCase()));if(m.length)pool=m}
-    for(const t of shuffle(pool.slice()))if(await hasSprite(t)){target=t;break}
-    if(!target)for(const t of shuffle(c.slice()))if(await hasSprite(t)){target=t;break}
+    const c=[];for(const t of nextCands(p.folder,p.stage))if(await hasSprite(t))c.push(t);
+    if(c.length){const fb=fallbackOf(p.folder,c),ok=c.filter(t=>t!==fb&&meets(p,t)).sort((a,b)=>reqOf(b).score-reqOf(a).score);target=ok[0]||fb}
   }
   if(!target){p.final=true;p.evolving=false;toast(nameOf(p.folder)+' reached its final form!');save();return}
   getAnim(target,'idle');
@@ -451,7 +477,11 @@ function endTrain(tier){
 // ---------- battle ----------
 let B=null;
 const BEATS={attack:'special',special:'guard',guard:'attack'},PN={attack:'Attack',guard:'Guard',special:'Special'};
-async function pickOpp(stage){
+// adventure: Digimon from this zone; quick battle: ones you have defeated, plus the starter pool
+async function pickOpp(stage,ctxName,zone){
+  const pool=f=>ctxName==='adv'?ZONE_OF[f]===zone:(S.kills?.[f]||STARTERS.has(f));
+  for(let d=0;d<STAGES.length;d++)for(const st of[stage-d,stage+d]){if(st<0||st>=STAGES.length||(d&&st===stage+d&&d>1))continue;
+    for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===st&&pool(f)&&f!==S.pet.folder)).slice(0,10))if(await hasSprite(f))return f}
   const ok=f=>stageIdx(f)===stage&&f!==S.pet.folder;
   for(const f of shuffle(Object.keys(DB).filter(ok)).slice(0,10))if(await hasSprite(f))return f;
   for(const f of shuffle(Object.keys(DB)).slice(0,20))if(await hasSprite(f))return f;
@@ -462,8 +492,8 @@ const maxHP=s=>Math.round(20+(s.pow+s.grd+s.spd+s.mnd)*.4);
 async function startBattle(ctxName,zone,boss){
   FX=[];
   const p=S.pet;msg('Finding an opponent…');
-  const f=await pickOpp(p.stage);if(!f){msg('');toast('No opponent found');return}
-  const os=oppStats(zone,boss),ms={pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd};
+  const f=await pickOpp(p.stage,ctxName,zone);if(!f){msg('');toast('No opponent found');return}
+  const os=oppStats(zone,boss),ms=effStats(p);
   B={ctx:ctxName,zone,boss,ph:'choose',t0:now(),
      me:{f:p.folder,...ms,st:p.stage,bond:p.bond,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now()},
      op:{f,...os,st:p.stage,bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f)},text:'',picks:null};
@@ -509,8 +539,8 @@ function endBattle(won){
   const b=B;B=null;const p=S.pet;p.battles++;
   let txt;
   if(won){p.wins++;p.bond=Math.min(100,p.bond+1);
-    if(b.boss){STATK.forEach(k=>addStat(k,3));txt='Boss defeated! All stats +3.'}
-    else{const k=pick(STATK);addStat(k,2);txt=STATN[k]+' +2'}
+    S.kills=S.kills||{};S.kills[b.op.f]=(S.kills[b.op.f]||0)+1;
+    txt=(b.boss?'Boss defeated!':'Victory!')+addExp(winExp(stageIdx(b.op.f),b.zone,b.boss))+intelNote(b.op.f);
     jingle([523,659,784,1046]);
     if(b.boss&&b.ctx==='adv'){S.adv.step=0;if(S.adv.unlocked<ZONES.length&&b.zone+1>=S.adv.unlocked){S.adv.unlocked=b.zone+2;txt+=' '+ZONES[b.zone+1].n+' unlocked!'}else if(b.zone===ZONES.length-1)txt+=' You cleared every zone!'}
   }else{p.injured=true;txt='Your Digimon is injured. Give it Medicine.';beep(180,.3,'sawtooth');
@@ -602,7 +632,7 @@ const PEER_LIB='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',RO
 let NET=null;
 function loadPeer(){return window.Peer?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=PEER_LIB;sc.onload=res;sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
 const newCode=()=>[...Array(4)].map(()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
-function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd,bond:p.bond}}
+function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,...effStats(p),bond:p.bond}}
 function netSend(m){try{NET?.conn?.open&&NET.conn.send(m)}catch(e){}}
 function netClose(){if(!NET)return;const n=NET;NET=null;try{n.conn?.close()}catch(e){}try{n.peer?.destroy()}catch(e){}}
 function netLost(why){if(!NET&&!(B&&B.ctx==='pvp')&&!C)return;netClose();if((B&&B.ctx==='pvp')||C||['netlobby','coop','cbattle'].includes(MODE)){B=null;C=null;setMode('home');msg('')}closePanel();toast(why||'Connection lost')}
@@ -687,8 +717,8 @@ function pvpApply(r){
 }
 function pvpEnd(won){
   const p=S.pet;p.battles++;let txt;
-  if(won){p.wins++;p.bond=Math.min(100,p.bond+1);const k=pick(STATK);addStat(k,2);txt=STATN[k]+' +2';jingle([523,659,784,1046])}
-  else{txt='Good fight! Friendly battles never injure your Digimon.';beep(200,.2,'sawtooth')}
+  if(won){p.wins++;p.bond=Math.min(100,p.bond+1);txt='Victory!'+addExp(Math.round(winExp(NET?.friend?.st??p.stage,0,false)*.8));jingle([523,659,784,1046])}
+  else{txt='Good fight! Friendly battles never injure your Digimon.'+addExp(Math.round(winExp(NET?.friend?.st??p.stage,0,false)*.3));beep(200,.2,'sawtooth')}
   save();
   if(NET){pvpLobby();msg('Rematch? Tap Ready, or Leave.')}
   openPanel(`<h2>${won?'You win!':'You lost'}</h2><p>${esc(txt)}</p>`);
@@ -724,7 +754,7 @@ function coopReady(){
   if(p.hunger<1){toast('Too hungry to go on. Feed it first');return}
   C.ready[NET.side]=true;netSend({t:'cready',mon:myMon()});coopMsg();if(NET.host)coopTryStep();
 }
-async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===s0)).slice(0,10))if(await hasSprite(f))return{f,st:s0}}return null}
+async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===s0&&ZONE_OF[f]===C.zone)).slice(0,10))if(await hasSprite(f))return{f,st:s0}}for(let s0=st;s0>=0;s0--){for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===s0)).slice(0,10))if(await hasSprite(f))return{f,st:s0}}return null}
 async function makeEnemy(boss){
   let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
   const r=await pickByStage(st);if(!r)return null;
@@ -805,8 +835,9 @@ function coopPlay(r){
 function coopBattleEnd(won){
   if(!C)return;const p=S.pet,boss=C.boss,zone=C.zone;p.battles++;let txt;
   if(won){p.wins++;p.bond=Math.min(100,p.bond+1);
-    if(boss){STATK.forEach(k=>addStat(k,3));txt='Boss defeated together! All stats +3.';if(zone+1<ZONES.length&&S.adv.unlocked<zone+2){S.adv.unlocked=zone+2;txt+=' '+ZONES[zone+1].n+' unlocked for you!'}}
-    else{const k=pick(STATK);addStat(k,2);txt='Victory! Your '+STATN[k]+' +2'}
+    const ef=C.sides.e.f;S.kills=S.kills||{};S.kills[ef]=(S.kills[ef]||0)+1;
+    if(boss){txt='Boss defeated together!'+addExp(winExp(C.sides.e.st,zone,true))+intelNote(ef);if(zone+1<ZONES.length&&S.adv.unlocked<zone+2){S.adv.unlocked=zone+2;txt+=' '+ZONES[zone+1].n+' unlocked for you!'}}
+    else txt='Victory!'+addExp(winExp(C.sides.e.st,zone,false))+intelNote(ef);
     jingle([523,659,784,1046])}
   else{p.injured=true;txt='Both of you were defeated. Your Digimon is injured, and the run is over.';beep(180,.3,'sawtooth')}
   save();
@@ -841,13 +872,13 @@ function drawCoopBattle(t){
 function statusPanel(){
   const p=S.pet;if(!p||p.egg){toast('No Digimon yet');return}
   const e=DB[p.folder]||{},c=CAPS[p.stage];
-  const bars=STATK.map(k=>`<div class="st"><span>${STATN[k]}</span><div class="bar"><i style="width:${p[k]/c*100}%"></i></div><span>${p[k]}/${c}</span></div>`).join('');
+  const bars=STATK.map(k=>`<div class="st"><span>${STATN[k]}</span><div class="bar"><i style="width:${p[k]/c*100}%"></i></div><span>${eff(p,k)} <small style="opacity:.6">(${p[k]}/${c})</small></span></div>`).join('');
   const days=(p.age/86400).toFixed(1);
   openPanel(`<h2>${esc(nameOf(p.folder))}</h2>
    <div class="kv"><b>Stage</b><span>${esc(STAGES[p.stage])}</span><b>Attribute</b><span>${esc(attrOf(p.folder))}</span><b>Type</b><span>${esc(en(e.type))}</span>
    <b>Hunger</b><span>${hearts(p.hunger)}</span><b>Weight</b><span>${p.weight} g</span><b>Age</b><span>${days} days</span>
    <b>Care mistakes</b><span>${p.mistakes} (this stage)</span><b>Battles</b><span>${p.wins}/${p.battles} won (this stage)</span>
-   <b>Next</b><span>${p.final?'Final form':'Digivolves in '+fmt(STAGE_DUR[p.stage]-p.stageT)}</span><b>Leaning</b><span>${wantedAttr(p)}</span></div>
+   <b>Level</b><span>Lv ${p.lv||1} · ${p.exp||0}/${expNeed(p.lv||1)} EXP</span><b>Next</b><span>${p.final?'Final form':(p.stageT>=STAGE_DUR[p.stage]?'Time reached':'Time: '+fmt(STAGE_DUR[p.stage]-p.stageT)+' left')+(LEVEL_REQ[p.stage]?' · Level '+(p.lv||1)+'/'+LEVEL_REQ[p.stage]:'')}</span></div>
    ${bars}<p style="font-size:14px;opacity:.8">${esc(en(e.description))}</p>
    ${p.final?'<div class="btns"><button class="alt" data-p="store">Send to Storage &amp; get a new egg</button></div>':''}`);
 }
@@ -878,8 +909,23 @@ function dexPanel(){
   const got=all.filter(f=>dex[f]).length;
   const sec=STAGES.map((st,i)=>{const fs=all.filter(f=>stageIdx(f)===i).sort((a,b)=>(!!dex[b])-(!!dex[a])||nameOf(a).localeCompare(nameOf(b)));if(!fs.length)return'';
     return `<h3 style="margin:14px 0 4px;font-size:16px">${st} <span style="opacity:.55;font-weight:500">${fs.filter(f=>dex[f]).length}/${fs.length}</span></h3><div class="grid dex">${fs.map(f=>{const k=!!dex[f];
-      return `<div class="tile${k?'':' unk'}"><canvas class="thumb" data-f="${esc(f)}" data-sil="${k?0:1}"></canvas><div><b>${k?esc(nameOf(f)):'???'}</b></div></div>`}).join('')}</div>`}).join('');
-  openPanel(tabs('dex')+`<h2>Digidex</h2><p><b>${got}</b> of ${all.length} raised. Raise more to fill it in.</p>${sec}`);fillThumbs();
+      const n=S.kills?.[f]||0,known=k||n>0;
+      return `<button class="tile${known?'':' unk'}" data-p="intel_${esc(f)}"><canvas class="thumb" data-f="${esc(f)}" data-sil="${known?0:1}"></canvas><div><b>${known?esc(nameOf(f)):'???'}</b></div>${n?`<div style="font-size:11px;opacity:.65">Defeated ${n}×</div>`:''}</button>`}).join('')}</div>`}).join('');
+  openPanel(tabs('dex')+`<h2>Digidex</h2><p><b>${got}</b> of ${all.length} raised. Tap a Digimon for its evolution intel. Defeat it 1, 5 and 10 times to learn more.</p>${sec}`);fillThumbs();
+}
+function intelPanel(f){
+  const n=S.kills?.[f]||0,raised=!!S.dex?.[f],known=raised||n>0,st=stageIdx(f),r=reqOf(f);
+  const from=(DB[f].evolves_from||[]).filter(x=>typeof x==='string'&&!x.includes('[')&&DB[x]);
+  const fbFor=from.filter(x=>fallbackOf(x,nextCands(x,stageIdx(x)))===f);
+  const row=(ok,label,body)=>`<div style="padding:8px 10px;border-radius:12px;margin:6px 0;background:${ok?'#eef8e8':'#f3f0ec'}"><b>${label}</b><div style="font-size:14px;margin-top:2px">${ok?body:'<span style="opacity:.55">Locked</span>'}</div></div>`;
+  const stat=STATN[r.key]+' '+r.need+' or more';
+  const full=`${stat} · ${r.battles}+ battles in that stage · ${r.mistakes} care mistakes or fewer`+(LEVEL_REQ[Math.max(0,st-1)]?` · Lv ${LEVEL_REQ[st-1]}`:'')+(fbFor.length?`<br><i>Fallback form from ${fbFor.map(nameOf).map(esc).join(', ')}: no requirements there</i>`:'');
+  openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
+   <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>
+   ${st<=0?'<p>Hatches from a Digi-Egg.</p>':
+     row(n>=1,'Evolves from (1 defeat)',from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+
+     row(n>=5,'Key stat (5 defeats)',stat)+
+     row(n>=10,'Full requirements (10 defeats)',full)}`);
 }
 function eggPanel(){
   const eggs=LINES.map(l=>`<div class="tile"><svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${l.c1}" stroke="#3a2a20" stroke-width="3"/><circle cx="30" cy="38" r="8" fill="${l.c2}"/><circle cx="52" cy="58" r="10" fill="${l.c2}"/><circle cx="34" cy="76" r="7" fill="${l.c2}"/><circle cx="56" cy="28" r="5" fill="${l.c2}"/></svg><b>${l.name}</b><div class="btns"><button class="alt" data-egg="${l.id}">Pick</button></div></div>`).join('');
@@ -958,6 +1004,7 @@ function panelAction(a){
   if(a==='net_host'){netStart(true,newCode());return}
   if(a==='net_join'){const c=($('joinCode')?.value||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(c.length!==4){toast('Type the 4-letter code');return}netStart(false,c);return}
   if(a==='net_cancel'){netClose();closePanel();return}
+  if(a.startsWith('intel_')){intelPanel(a.slice(6));return}
   if(a==='tab_storage'){storagePanel();return}
   if(a==='tab_dex'){dexPanel();return}
   if(a==='sound'){S.sound=!S.sound;save();menuPanel();return}
@@ -1004,11 +1051,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 
 async function boot(){
   resize();requestAnimationFrame(frame);
-  S=load()||newState();S.dex=S.dex||{};if(S.pet&&S.pet.folder)addDex(S.pet.folder);(S.storage||[]).forEach(x=>addDex(x.folder));
+  S=load()||newState();S.dex=S.dex||{};S.kills=S.kills||{};if(S.pet&&!S.pet.egg&&!S.pet.lv){S.pet.lv=Math.max(1,LEVEL_REQ[Math.max(0,S.pet.stage-1)]||1);S.pet.exp=0}else if(S.pet&&!S.pet.lv){S.pet.lv=1;S.pet.exp=0}if(S.pet&&S.pet.folder)addDex(S.pet.folder);(S.storage||[]).forEach(x=>addDex(x.folder));
   for(const b of BASES){try{const r=await fetch(b+'digimon.json');if(!r.ok)continue;const j=await r.json();DB={};
     if(Array.isArray(j))j.forEach(e=>{if(e&&e.folder)DB[e.folder]=e});else Object.entries(j).forEach(([k,e])=>{DB[e.folder||k]=e});
     BASE=b;break}catch(e){}}
   if(!DB){DB=false;msg('Check your internet connection, then reload.');return}
+  sortZones();pickStarters();
   const gap=(Date.now()-(S.last||Date.now()))/1000;lastReal=Date.now();
   if(gap>1)advance(gap);
   if(S.pet&&S.pet.evolving)S.pet.evolving=false;
