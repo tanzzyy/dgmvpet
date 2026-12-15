@@ -636,6 +636,20 @@ function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,...effStats(p),bond:
 function netSend(m){try{NET?.conn?.open&&NET.conn.send(m)}catch(e){}}
 function netClose(){if(!NET)return;const n=NET;NET=null;try{n.conn?.close()}catch(e){}try{n.peer?.destroy()}catch(e){}}
 function netLost(why){if(!NET&&!(B&&B.ctx==='pvp')&&!C)return;netClose();if((B&&B.ctx==='pvp')||C||['netlobby','coop','cbattle'].includes(MODE)){B=null;C=null;setMode('home');msg('')}closePanel();toast(why||'Connection lost')}
+function soloCoopPanel(kind){
+  const adv=kind==='adv';
+  openPanel(`<h2>${adv?'Adventure':'Battle'}</h2><div class="btns"><button class="alt" data-p="solo_${kind}">Solo<br><small>${adv?'Explore a zone on your own':'Fight a Digimon you have met'}</small></button>
+   <button class="alt" data-p="coop_${kind}">Co-op<br><small>${adv?'Explore with a friend':'Battle a friend'}</small></button></div>`);
+}
+function hostJoinPanel(kind){
+  const adv=kind==='adv';
+  openPanel(`<h2>${adv?'Adventure with a friend':'Battle a friend'}</h2><p>Both phones must be online with this game open.</p>
+   <div class="btns"><button class="alt" data-p="host_${kind}">Host<br><small>Create a room code</small></button></div>
+   <p style="margin-top:16px"><b>Join a friend's room</b></p>
+   <input id="joinCode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE">
+   <div class="btns"><button data-p="net_join">Join</button></div>`);
+}
+function hostZonePanel(){openPanel(`<h2>Pick a zone</h2><p>Your unlocked zones. Your friend joins you here.</p><div class="btns">${ZONES.map((z,i)=>`<button data-p="hz_${i}" ${i>=S.adv.unlocked?'disabled':''} style="background:${z.sky}">${z.n}${i>=S.adv.unlocked?' (locked)':''}</button>`).join('')}</div>`)}
 function friendsPanel(){
   if(!canAct(false))return;
   openPanel(`<h2>Friends</h2><p>Battle a friend, or go on an adventure together. Both phones must be online with this game open.</p>
@@ -645,21 +659,21 @@ function friendsPanel(){
    <div class="btns"><button data-p="net_join">Join</button></div>`);
 }
 function waitPanel(html){openPanel(html+'<div class="btns"><button class="dark" data-p="net_cancel">Cancel</button></div>',false)}
-async function netStart(host,code){
+async function netStart(host,code,want){
   try{await loadPeer()}catch(e){toast('Could not load the connection. Check your internet.');return}
   netClose();
   const peer=host?new Peer(ROOM_PREFIX+code):new Peer();
-  NET={peer,host,side:host?'h':'g',code,ready:{},picks:{},myPick:null,friend:null,helloSent:false};
+  NET={peer,host,want,side:host?'h':'g',code,ready:{},picks:{},myPick:null,friend:null,helloSent:false};
   waitPanel(host?'<h2>Room created</h2><p>Connecting…</p>':'<h2>Joining '+esc(code)+'</h2><p>Connecting…</p>');
   peer.on('open',()=>{
     if(!NET||NET.peer!==peer)return;
-    if(host)waitPanel(`<h2>Room code</h2><p style="font:800 44px system-ui;letter-spacing:.12em;text-align:center;margin:10px 0">${code}</p><p>Ask your friend to tap Menu → Friends → Join and type this code.</p><p style="opacity:.6">Waiting for your friend…</p>`);
+    if(host)waitPanel(`<h2>Room code</h2><p style="font:800 44px system-ui;letter-spacing:.12em;text-align:center;margin:10px 0">${code}</p><p>Ask your friend to tap ${want&&want.mode==='adv'?'Adventure':'Battle'} → Co-op → Join and type this code.</p><p style="opacity:.6">Waiting for your friend…</p>`);
     else setupConn(peer.connect(ROOM_PREFIX+code,{reliable:true}));
   });
   peer.on('connection',c=>{if(!NET||!host||NET.conn){try{c.close()}catch(e){}return}setupConn(c)});
   peer.on('error',e=>{
     if(!NET||NET.peer!==peer)return;
-    if(host&&e.type==='unavailable-id'){netStart(true,newCode());return}
+    if(host&&e.type==='unavailable-id'){netStart(true,newCode(),want);return}
     const why=e.type==='peer-unavailable'?'No room with that code. Check it and try again.':e.type==='network'||e.type==='server-error'||e.type==='socket-error'?'Could not reach the connection server. Check your internet.':'Connection problem ('+e.type+')';
     netClose();closePanel();toast(why);
   });
@@ -676,13 +690,13 @@ function mkSide(m){const st={pow:m.pow,grd:m.grd,spd:m.spd,mnd:m.mnd};getAnim(m.
 function pvpLobby(){
   FX=[];NET.ready={};NET.picks={};NET.myPick=null;
   B={ctx:'pvp',zone:0,boss:false,ph:'lobby',t0:now(),me:mkSide(myMon()),op:mkSide(NET.friend)};
-  setMode('battle',[['ready','Ready','alt'],['back','Back','dark']]);
+  setMode('battle',[['ready','Ready','alt'],['leave','Leave','dark']]);
   msg('Your '+nameOf(B.me.f)+' vs their '+nameOf(B.op.f)+'. Tap Ready when you are set.');
 }
 function pvpBegin(){B.ph='choose';NET.picks={};NET.myPick=null;setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]);msg('Battle! Pick a move.');beep(330,.15)}
 function onNet(m){
   if(!NET||!m)return;const other=NET.side==='h'?'g':'h';
-  if(m.t==='hello'){NET.friend=m.mon;if(!NET.helloSent){NET.helloSent=true;netSend({t:'hello',mon:myMon()})}closePanel();G=null;netLobby();jingle([523,784])}
+  if(m.t==='hello'){NET.friend=m.mon;if(!NET.helloSent){NET.helloSent=true;netSend({t:'hello',mon:myMon()})}closePanel();G=null;jingle([523,784]);if(NET.host){const w=NET.want||{mode:'battle'};netSend({t:'mode',m:w.mode==='adv'?'adv':'battle',zone:w.zone||0});if(w.mode==='adv')coopStart(w.zone||0);else pvpLobby()}else netLobby()}
   else if(m.t==='ready'){NET.ready[other]=true;if(NET.host)pvpCheckStart();else if(B?.ph==='lobby')msg('Your friend is ready.')}
   else if(m.t==='start'){pvpBegin()}
   else if(m.t==='locked'){if(B?.ph==='choose')msg(NET.myPick?'Both locked in…':'Your friend has chosen. Your move!')}
@@ -690,7 +704,7 @@ function onNet(m){
   else if(m.t==='turn'){pvpApply(m.r)}
   else if(m.t==='leave'){netLost('Your friend left')}
   else if(m.t==='tolobby'){netLobby()}
-  else if(m.t==='mode'){if(m.m==='battle')pvpLobby();else coopStart(m.zone)}
+  else if(m.t==='mode'){if(m.m==='battle')pvpLobby();else{coopStart(m.zone);toast('Adventure in '+ZONES[m.zone].n+' with your friend')}}
   else if(m.t==='cready'){if(!C)return;NET.friend=m.mon||NET.friend;C.ready[other]=true;coopMsg();if(NET.host)coopTryStep()}
   else if(m.t==='cstep'){coopApplyStep(m.step,m.ev)}
   else if(m.t==='clocked'){if(!C)return;C.allyPick=m.pk;if(C.ph==='choose')msg(C.myPick?'Both locked in…':'Your friend picked '+PN[m.pk]+'. Match it for a combo, or pick differently to cover them.')}
@@ -734,7 +748,7 @@ const COOP_HP=1.8,HIGHER_STAGE_CHANCE=.25;
 function netLobby(){
   B=null;C=null;FX=[];
   if(NET.host){setMode('netlobby',[['battle','Battle','alt'],['coop','Adventure','alt'],['leave','Leave','dark']]);msg('Connected! Choose Battle or Adventure.')}
-  else{setMode('netlobby',[['leave','Leave','dark']]);msg('Connected! Waiting for your friend to choose Battle or Adventure…')}
+  else{setMode('netlobby',[['leave','Leave','dark']]);msg('Connected! Getting ready…')}
 }
 function netAction(m){
   if(m==='leave'){netSend({t:'leave'});netClose();B=null;C=null;setMode('home');msg('');return}
@@ -841,7 +855,7 @@ function coopBattleEnd(won){
     jingle([523,659,784,1046])}
   else{p.injured=true;txt='Both of you were defeated. Your Digimon is injured, and the run is over.';beep(180,.3,'sawtooth')}
   save();
-  if(won&&!boss){C.sides=null;C.ph='walk';setMode('coop',[['ready','Ready','alt'],['leave','Leave','dark']]);coopMsg()}else netLobby();
+  if(won&&!boss){C.sides=null;C.ph='walk';setMode('coop',[['ready','Ready','alt'],['leave','Leave','dark']]);coopMsg()}else{netClose();B=null;C=null;setMode('home');msg('')}
   openPanel(`<h2>${won?'You win!':'Defeated'}</h2><p>${esc(txt)}</p>`);
 }
 function drawCoop(t){
@@ -955,7 +969,7 @@ function drawTrainSel(t){
     return{k,x,y:y+OY,w,h}});
 }
 function menuPanel(){
-  openPanel(`<h2>Menu</h2><div class="btns" style="margin-top:0"><button class="alt" data-p="friends">Friends: battle or adventure</button></div><p><b>Speed</b> (for testing)</p><div class="btns">${[1,10,60].map(s=>`<button class="${S.speed===s?'alt':''}" data-speed="${s}">${s}×</button>`).join('')}</div>
+  openPanel(`<h2>Menu</h2><p><b>Speed</b> (for testing)</p><div class="btns">${[1,10,60].map(s=>`<button class="${S.speed===s?'alt':''}" data-speed="${s}">${s}×</button>`).join('')}</div>
    <div class="btns"><button data-p="sound">Sound: ${S.sound?'On':'Off'}</button><button data-p="flip">Flip sprites</button></div>
    <p><b>Backup</b></p><textarea id="saveTxt" placeholder="Paste a save code here to load it"></textarea>
    <div class="btns"><button data-p="export">Show / copy save code</button><button data-p="import">Load save code</button></div>
@@ -981,8 +995,8 @@ function homeAction(a){
   switch(a){
     case 'feed':return feedNow();
     case 'train':return trainPanel();
-    case 'adv':return zonePanel();
-    case 'battle':if(canAct(false))startBattle('quick',Math.max(0,S.adv.unlocked-1),false);return;
+    case 'adv':if(canAct(false))soloCoopPanel('adv');return;
+    case 'battle':if(canAct(false))soloCoopPanel('battle');return;
     case 'clean':if(!p||p.egg)return;if(!p.poop)return toast('Already clean');p.poop=0;pet.flush=now()+900;beep(300,.3,'sine',.08);save();return;
     case 'med':if(!p||p.egg)return;if(!p.sick&&!p.injured)return toast('Not needed');p.sick=false;p.injured=false;p.sickT=0;jingle([523,784]);toast('All better!');save();return;
     case 'lights':if(!p||p.egg)return;p.lights=!p.lights;toast('Lights '+(p.lights?'on':'off'));save();return;
@@ -999,7 +1013,12 @@ function modeAction(m){
 function panelAction(a){
   if(a==='close'){closePanel();return}
   if(a==='store'){const p=S.pet;S.storage.push({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString()});S.pet=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
-  if(a==='friends'){friendsPanel();return}
+  if(a==='solo_battle'){closePanel();if(canAct(false))startBattle('quick',Math.max(0,S.adv.unlocked-1),false);return}
+  if(a==='solo_adv'){zonePanel();return}
+  if(a==='coop_battle'||a==='coop_adv'){hostJoinPanel(a.slice(5));return}
+  if(a==='host_battle'){netStart(true,newCode(),{mode:'battle'});return}
+  if(a==='host_adv'){hostZonePanel();return}
+  if(a.startsWith('hz_')){netStart(true,newCode(),{mode:'adv',zone:+a.slice(3)});return}
   if(a.startsWith('cz_')){const z=+a.slice(3);closePanel();netSend({t:'mode',m:'adv',zone:z});coopStart(z);return}
   if(a==='net_host'){netStart(true,newCode());return}
   if(a==='net_join'){const c=($('joinCode')?.value||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(c.length!==4){toast('Type the 4-letter code');return}netStart(false,c);return}
