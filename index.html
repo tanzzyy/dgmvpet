@@ -37,7 +37,7 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
 #toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
-.dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.dex .tile img{width:60px;height:60px}.tile.unk img{filter:brightness(0);opacity:.35}.tile.unk{color:#999}
+.dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.tile canvas.thumb{display:block;width:72px;height:72px;margin:0 auto;image-rendering:pixelated}.dex .tile canvas.thumb{width:64px;height:64px}.tile.unk canvas{opacity:.45}.tile.unk{color:#999}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -583,10 +583,25 @@ function statusPanel(){
    ${p.final?'<div class="btns"><button class="alt" data-p="store">Send to Storage &amp; get a new egg</button></div>':''}`);
 }
 function fmt(s){s=Math.max(0,s/S.speed);if(s<90)return Math.ceil(s)+'s';if(s<5400)return Math.round(s/60)+' min';if(s<172800)return (s/3600).toFixed(1)+' h';return (s/86400).toFixed(1)+' days'}
+// draws each Digimon's first idle frame trimmed to its visible pixels, scaled to fill the thumbnail; loads only when scrolled into view
+let thumbObs=null;
+function fillThumbs(){
+  thumbObs?.disconnect();
+  thumbObs=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;thumbObs.unobserve(e.target);drawThumb(e.target)}),{root:$('card'),rootMargin:'200px'});
+  $('card').querySelectorAll('canvas.thumb').forEach(c=>thumbObs.observe(c));
+}
+async function drawThumb(c){
+  const f=c.dataset.f,img=await loadImg(fpath(f,'idle',0));
+  if(!img){c.closest('.tile')?.remove();return}
+  const b=boundsOf(f,img)||{x0:0,y0:0,x1:img.width,y1:img.height},cw=b.x1-b.x0,ch=b.y1-b.y0,N=128,pad=6,sc=Math.min((N-pad*2)/cw,(N-pad*2)/ch);
+  c.width=N;c.height=N;const x=c.getContext('2d');x.imageSmoothingEnabled=false;
+  const w=cw*sc,h=ch*sc;x.drawImage(img,b.x0,b.y0,cw,ch,(N-w)/2,N-pad-h,w,h);
+  if(c.dataset.sil==='1'){x.globalCompositeOperation='source-in';x.fillStyle='#3a3a44';x.fillRect(0,0,N,N)}
+}
 function tabs(on){return `<div class="btns" style="margin:0 0 6px">${[['storage','Storage'],['dex','Digidex']].map(([k,n])=>`<button data-p="tab_${k}" class="${on===k?'alt':''}">${n}</button>`).join('')}</div>`}
 function storagePanel(){
-  const t=S.storage.length?S.storage.map(s=>`<div class="tile"><img alt="" loading="lazy" src="${esc(fpath(s.folder,'idle',0))}"><div><b>${esc(nameOf(s.folder))}</b></div><div style="opacity:.6">${esc(s.stage)} · ${esc(s.date)}</div></div>`).join(''):'<p>No Digimon in storage yet. Raise one to its final form, then send it here from Status.</p>';
-  openPanel(tabs('storage')+`<h2>Storage</h2><div class="grid">${t}</div>`);
+  const t=S.storage.length?S.storage.map(s=>`<div class="tile"><canvas class="thumb" data-f="${esc(s.folder)}" data-sil="0"></canvas><div><b>${esc(nameOf(s.folder))}</b></div><div style="opacity:.6">${esc(s.stage)} · ${esc(s.date)}</div></div>`).join(''):'<p>No Digimon in storage yet. Raise one to its final form, then send it here from Status.</p>';
+  openPanel(tabs('storage')+`<h2>Storage</h2><div class="grid">${t}</div>`);fillThumbs();
 }
 // Digidex: every Digimon in the data, grouped by stage; ones you have raised show in colour, the rest as silhouettes
 function dexPanel(){
@@ -594,8 +609,8 @@ function dexPanel(){
   const got=all.filter(f=>dex[f]).length;
   const sec=STAGES.map((st,i)=>{const fs=all.filter(f=>stageIdx(f)===i).sort((a,b)=>(!!dex[b])-(!!dex[a])||nameOf(a).localeCompare(nameOf(b)));if(!fs.length)return'';
     return `<h3 style="margin:14px 0 4px;font-size:16px">${st} <span style="opacity:.55;font-weight:500">${fs.filter(f=>dex[f]).length}/${fs.length}</span></h3><div class="grid dex">${fs.map(f=>{const k=!!dex[f];
-      return `<div class="tile${k?'':' unk'}"><img alt="" loading="lazy" src="${esc(fpath(f,'idle',0))}" onerror="this.parentNode.remove()"><div><b>${k?esc(nameOf(f)):'???'}</b></div></div>`}).join('')}</div>`}).join('');
-  openPanel(tabs('dex')+`<h2>Digidex</h2><p><b>${got}</b> of ${all.length} raised. Raise more to fill it in.</p>${sec}`);
+      return `<div class="tile${k?'':' unk'}"><canvas class="thumb" data-f="${esc(f)}" data-sil="${k?0:1}"></canvas><div><b>${k?esc(nameOf(f)):'???'}</b></div></div>`}).join('')}</div>`}).join('');
+  openPanel(tabs('dex')+`<h2>Digidex</h2><p><b>${got}</b> of ${all.length} raised. Raise more to fill it in.</p>${sec}`);fillThumbs();
 }
 function eggPanel(){
   const eggs=LINES.map(l=>`<div class="tile"><svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${l.c1}" stroke="#3a2a20" stroke-width="3"/><circle cx="30" cy="38" r="8" fill="${l.c2}"/><circle cx="52" cy="58" r="10" fill="${l.c2}"/><circle cx="34" cy="76" r="7" fill="${l.c2}"/><circle cx="56" cy="28" r="5" fill="${l.c2}"/></svg><b>${l.name}</b><div class="btns"><button class="alt" data-egg="${l.id}">Pick</button></div></div>`).join('');
