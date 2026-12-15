@@ -79,10 +79,36 @@ const HUNGER_INT=[180,1800,3600,4200,4800,5400,5400];
 const POOP_INT=[300,2400,4800,4800,5400,6000,6000];
 const BOX=[64,76,96,112,124,134,134];
 const EGG_TIME=60;
-const LINES=[
- {id:'agumon',name:'Agumon line',path:['botamon','koromon','agumon'],c1:'#fbf4e6',c2:'#e8742a'},
- {id:'tailmon',name:'Tailmon line',path:['yukimibotamon','nyaromon','salamon'],c1:'#fbf8ff',c2:'#9b7be0'},
- {id:'guilmon',name:'Guilmon line',path:['jyarimon','gigimon','guilmon'],c1:'#fff4f2',c2:'#d8323c'}];
+// old saves may still hold these three line ids
+const OLD_LINES={agumon:'botamon',tailmon:'yukimibotamon',guilmon:'jyarimon'};
+const eggFolder=id=>OLD_LINES[id]||id;
+const ATTRS=['Virus','Vaccine','Data','Free'];
+// what a Baby I line tends to grow into: share of attributes and zones among its next 3 stages
+const PROF={};
+function lineProfile(f){if(PROF[f])return PROF[f];const a={Virus:0,Vaccine:0,Data:0,Free:0},z=[0,0,0,0,0];let n=0,front=[f];
+  for(let d=0;d<3;d++){const nx=[];for(const x of front)for(const t of nextCands(x,stageIdx(x))){nx.push(t);const at=attrOf(t);if(at in a)a[at]++;z[ZONE_OF[t]??0]++;n++}front=[...new Set(nx)]}
+  n=n||1;ATTRS.forEach(k=>a[k]/=n);return PROF[f]={a,z:z.map(v=>v/n)}}
+function eggLook(f){const h=hashOf(f),hue=h%360;return{c1:`hsl(${hue},60%,93%)`,c2:`hsl(${(hue+150+(h>>9)%60)%360},65%,48%)`,spots:[[-12,-60,8],[10,-40,10],[-8,-22,7],[14,-70,5],[0,-50,4]].map(([x,y,r],i)=>[x+((h>>(i*3))%7)-3,y+((h>>(i*4))%7)-3,r])}}
+const HINT_ATTR={Virus:'It twitches restlessly, eager for a fight.',Vaccine:'It feels calm and steady in your hands.',Data:'It ticks softly, like a tiny clock.',Free:'It wobbles about playfully.'};
+const HINT_ZONE=['It smells of fresh leaves','It is warm and dry, like desert sand','It is hot to the touch','It smells faintly of the sea','It feels light as a feather'];
+function eggHint(f){const p=lineProfile(f),at=ATTRS.slice().sort((x,y)=>p.a[y]-p.a[x])[0],z=p.z.indexOf(Math.max(...p.z));return HINT_ZONE[z]+'. '+HINT_ATTR[at]}
+// personality quiz: each answer adds to a temperament (attribute) and/or a favourite place (zone)
+const QUIZ=[
+ {q:'A friend is in trouble. You…',a:[['Charge in',{a:'Virus'}],['Stand between them and danger',{a:'Vaccine'}],['Work out a plan',{a:'Data'}],['Stay calm and see what happens',{a:'Free'}]]},
+ {q:'Pick a superpower',a:[['Super strength',{a:'Virus'}],['An unbreakable shield',{a:'Vaccine'}],['Lightning speed',{a:'Free'}],['Reading minds',{a:'Data'}]]},
+ {q:'Your favourite place to relax',a:[['A shady forest',{z:0}],['A beach',{z:3}],['Somewhere high with a view',{z:4}],['A warm sunny spot',{z:[1,2]}]]},
+ {q:'On a free day you would rather…',a:[['Compete at something',{a:'Virus'}],['Help someone out',{a:'Vaccine'}],['Learn something new',{a:'Data'}],['Wander with no plan',{a:'Free'}]]},
+ {q:'Pick a word for yourself',a:[['Brave',{a:'Virus'}],['Loyal',{a:'Vaccine'}],['Clever',{a:'Data'}],['Free',{a:'Free'}]]}];
+async function eggPool(){const out=[];for(const f of Object.keys(DB).filter(f=>stageIdx(f)===0))if(await hasSprite(f)&&nextCands(f,0).length)out.push(f);return out}
+async function quizEggs(ans){
+  const pa={Virus:0,Vaccine:0,Data:0,Free:0},pz=[0,0,0,0,0];
+  ans.forEach((k,i)=>{const e=QUIZ[i].a[k][1];if(e.a)pa[e.a]++;if(e.z!==undefined)[].concat(e.z).forEach(z=>pz[z]+=1/[].concat(e.z).length)});
+  const pool=await eggPool(),score=f=>{const p=lineProfile(f);return ATTRS.reduce((s,k)=>s+p.a[k]*pa[k],0)+3*p.z.reduce((s,v,i)=>s+v*pz[i],0)};
+  const ranked=pool.sort((x,y)=>score(y)-score(x)),pickd=[],seen=new Set();
+  for(const f of ranked){const b2=nextCands(f,0)[0];if(seen.has(b2))continue;seen.add(b2);pickd.push(f);if(pickd.length===3)break}
+  return pickd.length?pickd:shuffle(pool).slice(0,3);
+}
+async function randomEggs(){return shuffle(await eggPool()).slice(0,3)}
 const ZONES=[{n:'Forest',sky:'#a8dcae',g:'#4f9a4a'},{n:'Desert',sky:'#f7dca6',g:'#d9a441'},{n:'Volcano',sky:'#f2a487',g:'#6b2f22'},{n:'Sea',sky:'#97d6f2',g:'#2a6fb0'},{n:'Sky',sky:'#d6e9ff',g:'#f4f8ff'}];
 const ZONE_TYPES=[['plant','vegetation','insect','bug','beast','mammal','animal','fairy'],['reptile','dinosaur','rock','mineral','machine','cyborg','android','mine','sand'],['dragon','fire','flame','demon','evil','dark','undead','ghost','virus'],['aquatic','sea','fish','water','ice','mollusk','crustacean','marine'],['bird','avian','angel','holy','wind','sky','cherub','seraph']];
 let ZONE_OF={};
@@ -263,8 +289,8 @@ const INTEL_AT=[1,5,10];
 function intelNote(f){const n=S.kills?.[f]||0;return INTEL_AT.includes(n)?' New intel on '+nameOf(f)+' in the Digidex!':''}
 function addDex(f){if(!f)return;S.dex=S.dex||{};if(!S.dex[f]){S.dex[f]=Date.now();return true}return false}
 function hatch(){
-  const p=S.pet,L=LINES.find(l=>l.id===p.line);
-  p.egg=false;p.folder=L.path[0];addDex(p.folder);preloadMon(p.folder);p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
+  const p=S.pet;
+  p.egg=false;p.folder=eggFolder(p.line);addDex(p.folder);preloadMon(p.folder);p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
   jingle([523,659,784,1046]);toast(nameOf(p.folder)+' hatched!');save();
 }
 // Each Digimon's evolution requirements are made from its data, the same every time:
@@ -282,8 +308,9 @@ function meets(p,t){const r=reqOf(t);return eff(p,r.key)>=r.need&&p.battles>=r.b
 function canEvolveNow(p){return p.stageT>=STAGE_DUR[p.stage]&&(p.lv||1)>=LEVEL_REQ[p.stage]}
 async function evolve(){
   const p=S.pet;p.evolving=true;
-  const L=LINES.find(l=>l.id===p.line),next=p.stage+1;let target=null;
-  if(L&&L.path[next]&&await hasSprite(L.path[next]))target=L.path[next];
+  const next=p.stage+1;let target=null;
+  if(p.stage===0){const OLD2={botamon:'koromon',yukimibotamon:'nyaromon',jyarimon:'gigimon'};const pref=OLD_LINES[p.line]?OLD2[eggFolder(p.line)]:null;
+    for(const t of[pref,...nextCands(p.folder,0).sort()].filter(Boolean))if(await hasSprite(t)){target=t;break}}
   if(!target){
     const c=[];for(const t of nextCands(p.folder,p.stage))if(await hasSprite(t))c.push(t);
     if(c.length){const fb=fallbackOf(p.folder,c),ok=c.filter(t=>t!==fb&&meets(p,t)).sort((a,b)=>reqOf(b).score-reqOf(a).score);target=ok[0]||fb}
@@ -295,7 +322,7 @@ async function evolve(){
   setTimeout(()=>{
     p.folder=target;addDex(target);preloadMon(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
     p.evolving=false;evo=null;MODE='home';msg('');
-    if(!nextCands(target,p.stage).length&&!(L&&L.path[p.stage+1]))p.final=true;
+    if(!nextCands(target,p.stage).length)p.final=true;
     toast('Digivolved into '+nameOf(target)+'!'+(p.final?' Final form!':''));save();
   },3200);
 }
@@ -336,7 +363,7 @@ function drawHome(t){
   if(!drawCover(BG)){ctx.fillStyle='#d9efd0';ctx.fillRect(0,-OY,W,SH);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,SH)}
   if(sl||dark){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,-OY,W,SH)}
   if(!p)return;
-  if(p.egg){drawEgg(LINES.find(l=>l.id===p.line),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
+  if(p.egg){drawEgg(eggLook(eggFolder(p.line)),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
   // movement
   if(!sl&&!p.sick&&!p.injured&&MODE==='home'&&!feeding(t)){
     if(t>pet.until){pet.walk=Math.random()<.6;pet.until=t+rand(1500,3500);pet.t0=t;if(Math.random()<.4)pet.dir*=-1}
@@ -372,7 +399,7 @@ function drawEgg(L,cx,by,s){
   ctx.save();ctx.translate(cx,by);ctx.rotate(Math.sin(now()/180)*.08*(s>1.1?2:1));
   ctx.fillStyle=L.c1;ctx.strokeStyle='#3a2a20';ctx.lineWidth=3;
   ctx.beginPath();ctx.ellipse(0,-42,32,42,0,0,7);ctx.fill();ctx.stroke();
-  ctx.fillStyle=L.c2;[[-12,-60,8],[10,-40,10],[-8,-22,7],[14,-70,5]].forEach(([x,y,r])=>{ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()});
+  ctx.fillStyle=L.c2;L.spots.forEach(([x,y,r])=>{ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()});
   ctx.restore();
 }
 
@@ -1003,9 +1030,19 @@ function intelPanel(f){
      row(n>=5,'Key stat (5 defeats)',stat)+
      row(n>=10,'Full requirements (10 defeats)',full)}`);
 }
-function eggPanel(){
-  const eggs=LINES.map(l=>`<div class="tile"><svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${l.c1}" stroke="#3a2a20" stroke-width="3"/><circle cx="30" cy="38" r="8" fill="${l.c2}"/><circle cx="52" cy="58" r="10" fill="${l.c2}"/><circle cx="34" cy="76" r="7" fill="${l.c2}"/><circle cx="56" cy="28" r="5" fill="${l.c2}"/></svg><b>${l.name}</b><div class="btns"><button class="alt" data-egg="${l.id}">Pick</button></div></div>`).join('');
-  openPanel(`<h2>Choose your Digi-Egg</h2><p>Each egg starts a different line.</p><div class="grid">${eggs}</div>`,false);
+const eggSvg=f=>{const L=eggLook(f);return `<svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${L.c1}" stroke="#3a2a20" stroke-width="3"/>${L.spots.map(([x,y,r])=>`<circle cx="${42+x}" cy="${98+y}" r="${r}" fill="${L.c2}"/>`).join('')}</svg>`};
+async function eggPanel(){
+  if(!S.eggs||!S.eggs.length){
+    if(!S.quizDone&&!S.storage.length){quizPanel(0,[]);return}
+    openPanel('<h2>Finding eggs…</h2>',false);S.eggs=await randomEggs();save();
+  }
+  const eggs=S.eggs.map(f=>`<div class="tile">${eggSvg(f)}<div style="font-size:13px;line-height:1.35;min-height:52px">${esc(eggHint(f))}</div><div class="btns"><button class="alt" data-egg="${esc(f)}">Pick</button></div></div>`).join('');
+  openPanel(`<h2>Choose your Digi-Egg</h2><p>${S.quizDone&&!S.storage.length?'These eggs matched your answers.':'Three eggs have appeared.'} Hold each one close…</p><div class="grid">${eggs}</div>`,false);
+}
+function quizPanel(i,ans){
+  if(i>=QUIZ.length){S.quizDone=true;openPanel('<h2>Finding your eggs…</h2>',false);quizEggs(ans).then(e=>{S.eggs=e;save();eggPanel()});return}
+  const q=QUIZ[i];
+  openPanel(`<p style="opacity:.6;margin:0">Question ${i+1} of ${QUIZ.length}</p><h2>${esc(q.q)}</h2><div class="btns" style="flex-direction:column">${q.a.map((x,k)=>`<button class="alt" data-quiz="${i}:${k}:${ans.join('')}">${esc(x[0])}</button>`).join('')}</div>`,false);
 }
 // Feed: no menu, the Digimon moves to its eating spot (facing right) and the meat appears in front of it
 function feedNow(){
@@ -1043,7 +1080,8 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.a){if(MODE!=='home'&&d.a!=='menu'&&d.a!=='storage'&&!(MODE==='netlobby'&&['med','status','feed'].includes(d.a)))return;beep(1200,.03);homeAction(d.a)}
   else if(d.m)modeAction(d.m);
-  else if(d.egg){S.pet=newPet(d.egg);closePanel();save();toast('The egg will hatch in about a minute')}
+  else if(d.egg){S.pet=newPet(d.egg);S.eggs=null;closePanel();save();toast('The egg will hatch in about a minute')}
+  else if(d.quiz){const[i,k,prev]=d.quiz.split(':');quizPanel(+i+1,[...(prev||'')].map(Number).concat(+k))}
   else if(d.train)startTrain(d.train);
   else if(d.z)goZone(+d.z);
   else if(d.speed){S.speed=+d.speed;save();menuPanel()}
@@ -1077,7 +1115,7 @@ function modeAction(m){
 }
 function panelAction(a){
   if(a==='close'){closePanel();return}
-  if(a==='store'){const p=S.pet;S.storage.push({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString()});S.pet=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
+  if(a==='store'){const p=S.pet;S.storage.push({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString()});S.pet=null;S.eggs=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
   if(a==='solo_battle'){closePanel();if(canAct(false))startBattle('quick',Math.max(0,S.adv.unlocked-1),false);return}
   if(a==='solo_adv'){zonePanel();return}
   if(a==='coop_battle'||a==='coop_adv'){hostJoinPanel(a.slice(5));return}
