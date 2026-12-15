@@ -431,19 +431,26 @@ const TRAIN={
     if(g.ph==='fly'){const k=1-g.pt/g.win,m=mz(g.side),x=m.x+(tgt.x-m.x)*k*.85,y=m.y+(tgt.y-m.y)*k*.85;ctx.fillStyle='#2b2b33';ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill();ctx.fillStyle='rgba(255,255,255,.5)';ctx.beginPath();ctx.arc(x-2,y-2,2.5,0,7);ctx.fill()}
     hudText('Attack '+Math.min(8,g.n+1)+'/8   Blocks '+g.score+'   Tap the side it comes from');
     if(g.resT>0)bigText(g.res,g.res==='Hit!'?'#c0392b':'#1e8449')}},
- spd:{name:'Dash',
-  init(){return{time:20,y:0,vy:0,obs:[],next:1.2,hits:0,flash:0,off:0}},
-  update(g,dt){g.time-=dt;g.off+=dt*160;g.vy+=1000*dt;g.y=Math.min(0,g.y+g.vy*dt);if(g.y===0)g.vy=0;
-    g.next-=dt;if(g.next<=0){g.obs.push({x:340,h:rand(18,30)});g.next=rand(1,1.7)}
-    for(const o of g.obs){o.x-=170*dt;if(!o.hit&&o.x<88&&o.x>52&&-g.y<o.h){o.hit=true;g.hits++;g.flash=.3;beep(150,.12,'sawtooth')}}
-    g.obs=g.obs.filter(o=>o.x>-20);g.flash-=dt;
-    if(g.time<=0)endTrain(g.hits===0?'Perfect':g.hits<=2?'Good':g.hits<=4?'OK':null)},
-  tap(g){if(g.y===0){g.vy=-380;beep(660,.05)}},
-  draw(g,t){bg('#cdeefd','#8cc46b');ctx.fillStyle='#6fa957';for(let x=-(g.off%40);x<W;x+=40)ctx.fillRect(x,196,20,4);
-    for(const o of g.obs){ctx.fillStyle=o.hit?'#999':'#7f5539';ctx.fillRect(o.x-10,196-o.h,20,o.h)}
-    drawMon(S.pet.folder,'walking',70,196+g.y,BOX[S.pet.stage]*.8,flipFor(true),G.t0);
-    if(g.flash>0){ctx.fillStyle='rgba(255,0,0,.2)';ctx.fillRect(0,-OY,W,SH)}
-    hudText('Time '+Math.ceil(g.time)+'s   Bumps '+g.hits+'   Tap to jump')}},
+ spd:{name:'Jump Rope',
+  // rope.png: 8 frames of 328x370; frames 7→0 are the rope passing the floor, 3-5 are overhead (drawn behind the Digimon)
+  init(){return{phase:.45,period:1.25,y:0,vy:0,jumps:0,over:false,res:'',resT:0}},
+  update(g,dt){g.resT-=dt;if(g.over)return;
+    g.vy+=1000*dt;g.y=Math.min(0,g.y+g.vy*dt);if(g.y===0)g.vy=0;
+    g.phase+=dt/g.period;
+    if(g.phase>=1){g.phase-=1;
+      if(-g.y<ROPE_CLEAR){g.over=true;g.res='Tripped!';g.resT=1;beep(150,.25,'sawtooth');
+        setTimeout(()=>endTrain(g.jumps>=20?'Perfect':g.jumps>=10?'Good':g.jumps>=4?'OK':null),900);return}
+      g.jumps++;g.period=Math.max(ROPE_MIN,g.period*.96);beep(880,.04);
+      if(g.jumps>=25){g.over=true;g.res='Perfect run!';g.resT=1;setTimeout(()=>endTrain('Perfect'),900)}}},
+  tap(g){if(!g.over&&g.y===0){g.vy=-330;beep(660,.05)}},
+  draw(g,t){if(!drawCover(DOJO))bg('#dbe6f7','#9fb3d6');
+    const fr=Math.floor(g.phase*8)%8,s0=ROPE_S,x0=160-164*s0,y0=DOJO_FLOOR-327*s0,behind=fr>=3&&fr<=5;
+    const rope=()=>{if(ROPE.complete&&ROPE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(ROPE,fr*328,0,328,370,x0,y0,328*s0,370*s0);ctx.imageSmoothingEnabled=false}};
+    if(behind)rope();
+    drawMon(S.pet.folder,g.over&&g.res==='Tripped!'?'faint':'idle',160,DOJO_FLOOR+g.y,Math.min(70,BOX[S.pet.stage]*.7),flipFor(true),g.over?g.t0||(g.t0=now()):G.t0,!g.over);
+    if(!behind)rope();
+    hudText('Jumps '+g.jumps+' · Tap to jump over the rope');
+    if(g.resT>0)bigText(g.res,g.res==='Tripped!'?'#c0392b':'#1e8449')}},
  mnd:{name:'Memory',
   init(){return{round:0,score:0,seq:[],i:0,ph:'show',pt:.8,lit:-1,res:'',resT:0}},
   start(g){g.seq=[...Array(3+g.round)].map(()=>Math.floor(Math.random()*4));g.i=0;g.ph='show';g.pt=.8},
@@ -481,8 +488,15 @@ const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=MEM_FLOOR-236*MEM_S;// table legs on t
 const MEM_KEYS=[{c:'#e74c3c',sx:0,ox:70,oy:15,w:115,h:73},{c:'#f1c40f',sx:115,ox:432,oy:15,w:115,h:73},{c:'#3498db',sx:231,ox:41,oy:93,w:127,h:79},{c:'#2ecc71',sx:358,ox:449,oy:93,w:127,h:79}];
 const memKeyRect=k=>({x:MEM_X+k.ox*MEM_S,y:MEM_Y+k.oy*MEM_S,w:k.w*MEM_S,h:k.h*MEM_S});
 const TURRET=new Image();TURRET.src='turret.png';const TUR_W=84;
+const ROPE=new Image();ROPE.src='rope.png';const ROPE_S=.75,ROPE_CLEAR=12,ROPE_MIN=.55;// rope size, how high you must be when it passes, fastest swing (s)
 const DOJO=new Image();DOJO.src='dojo.png';const BAG=new Image();BAG.src='sandbag.png';
 function drawCover(img){if(!(img.complete&&img.naturalWidth))return false;const s=Math.max(W/img.naturalWidth,SH/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,(W-w)/2,-OY+(SH-h)/2,w,h);ctx.imageSmoothingEnabled=false;return true}
+// terrain art (bg.png) for battles and adventure: scaled to fill the screen, shifted so its front grass strip sits under the given feet line
+const GRASS_AT=.844;// fraction of bg.png height where the front grass strip is
+function drawTerrain(feet){ctx.fillStyle='#4a3020';ctx.fillRect(0,-OY,W,SH);
+  if(!(BG.complete&&BG.naturalWidth)){bg('#a8dcae','#4f9a4a');return}
+  const s0=Math.max(W/BG.naturalWidth,SH/BG.naturalHeight),w=BG.naturalWidth*s0,h=BG.naturalHeight*s0;
+  ctx.imageSmoothingEnabled=true;ctx.drawImage(BG,(W-w)/2,feet-GRASS_AT*h,w,h);ctx.imageSmoothingEnabled=false}
 function bg(a,b){ctx.fillStyle=a;ctx.fillRect(0,-OY,W,SH);ctx.fillStyle=b;ctx.fillRect(0,196,W,SH)}
 function hudText(t){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,0,W,22);ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.textAlign='left';ctx.fillText(t,8,15)}
 function bigText(t,c){ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.lineWidth=6;ctx.strokeStyle='#fff';ctx.strokeText(t,160,80);ctx.fillStyle=c;ctx.fillText(t,160,80);ctx.textAlign='left'}
@@ -602,7 +616,7 @@ function drawFX(t,phase){
 }
 function drawBattle(t){
   const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
-  const z=ZONES[B.zone]||ZONES[0];bg(z.sky,z.g);
+  drawTerrain(200);
   const box=Math.min(110,BOX[B.me.st??S.pet.stage]),boxO=Math.min(110,BOX[B.op.st??S.pet.stage]);
   drawFX(t,'back');
   drawMon(B.me.f,B.me.anim,85,200,box,flipFor(true),B.me.at,B.me.anim!=='faint');
@@ -645,7 +659,7 @@ function advNext(){
   },900);
 }
 function drawAdv(t){
-  const z=ZONES[S.adv.zone];bg(z.sky,z.g);
+  drawTerrain(200);
   const walking=t<A.walkT,off=walking?(t/4)%40:0;
   ctx.fillStyle='rgba(0,0,0,.12)';for(let x=-off;x<W;x+=40)ctx.fillRect(x,204,22,4);
   drawMon(S.pet.folder,walking?'walking':'idle',150,200,BOX[S.pet.stage],flipFor(true),pet.t0);
@@ -903,7 +917,7 @@ function coopBattleEnd(won){
   openPanel(`<h2>${won?'You win!':'Defeated'}</h2><p>${esc(txt)}</p>`);
 }
 function drawCoop(t){
-  const z=ZONES[C?C.zone:0];bg(z.sky,z.g);const walking=C&&t<C.walkT,off=walking?(t/4)%40:0;
+  drawTerrain(200);const walking=C&&t<C.walkT,off=walking?(t/4)%40:0;
   ctx.fillStyle='rgba(0,0,0,.12)';for(let x=-off;x<W;x+=40)ctx.fillRect(x,204,22,4);
   if(NET?.friend)drawMon(NET.friend.f,walking?'walking':'idle',200,200,Math.min(100,BOX[NET.friend.st])*.9,flipFor(true),pet.t0);
   drawMon(S.pet.folder,walking?'walking':'idle',115,200,Math.min(100,BOX[S.pet.stage]),flipFor(true),pet.t0);
@@ -912,7 +926,7 @@ function drawCoop(t){
   if(C)for(let i=0;i<10;i++){ctx.fillStyle=i<C.step?'#f39c12':'rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(52+i*24,20,i===9?8:6,0,7);ctx.fill()}
 }
 function drawCoopBattle(t){
-  const z=ZONES[C.zone],sd=C.sides;bg(z.sky,z.g);
+  const sd=C.sides;drawTerrain(200);
   const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
   drawFX(t,'back');
   const ally=sd[otherSide()],me=sd[NET.side];
