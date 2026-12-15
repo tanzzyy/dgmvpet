@@ -38,6 +38,7 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
 #toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
+.eggart{width:71px;height:92px;margin:6px auto;background:url(eggs.png) no-repeat;background-size:568px 92px;image-rendering:pixelated}
 .dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.dex button.tile{font:inherit;min-height:0;box-shadow:none;border-radius:16px;cursor:pointer;color:inherit}
 .tile canvas.thumb{display:block;width:72px;height:72px;margin:0 auto;image-rendering:pixelated}.dex .tile canvas.thumb{width:64px;height:64px}.tile.unk canvas{opacity:.45}.tile.unk{color:#999}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -88,6 +89,13 @@ const PROF={};
 function lineProfile(f){if(PROF[f])return PROF[f];const a={Virus:0,Vaccine:0,Data:0,Free:0},z=[0,0,0,0,0];let n=0,front=[f];
   for(let d=0;d<3;d++){const nx=[];for(const x of front)for(const t of nextCands(x,stageIdx(x))){nx.push(t);const at=attrOf(t);if(at in a)a[at]++;z[ZONE_OF[t]??0]++;n++}front=[...new Set(nx)]}
   n=n||1;ATTRS.forEach(k=>a[k]/=n);return PROF[f]={a,z:z.map(v=>v/n)}}
+// eggs.png: 8 egg designs of 89x115 — 0 blue spots (Sea), 1 yellow/purple stripes (Desert), 2 white triangles (Sky), 3 pink rings (Free),
+// 4 lavender stars (Data), 5 orange hearts (Vaccine), 6 mint spots (Forest), 7 cream/gold stripes (Volcano)
+const EGGS=new Image();EGGS.src='eggs.png';
+const ZONE_EGG=[6,1,7,0,2],ATTR_EGG={Free:3,Data:4,Vaccine:5};
+function eggDesign(f){const p=lineProfile(f),z=p.z.indexOf(Math.max(...p.z)),at=ATTRS.slice().sort((x,y)=>p.a[y]-p.a[x])[0];
+  return at in ATTR_EGG&&p.a[at]>=p.z[z]?ATTR_EGG[at]:ZONE_EGG[z]}
+const eggTint=f=>((hashOf(f)%7)-3)*9;// small hue shift so lines sharing a design still look a little different
 function eggLook(f){const h=hashOf(f),hue=h%360;return{c1:`hsl(${hue},60%,93%)`,c2:`hsl(${(hue+150+(h>>9)%60)%360},65%,48%)`,spots:[[-12,-60,8],[10,-40,10],[-8,-22,7],[14,-70,5],[0,-50,4]].map(([x,y,r],i)=>[x+((h>>(i*3))%7)-3,y+((h>>(i*4))%7)-3,r])}}
 const HINT_ATTR={Virus:'It twitches restlessly, eager for a fight.',Vaccine:'It feels calm and steady in your hands.',Data:'It ticks softly, like a tiny clock.',Free:'It wobbles about playfully.'};
 const HINT_ZONE=['It smells of fresh leaves','It is warm and dry, like desert sand','It is hot to the touch','It smells faintly of the sea','It feels light as a feather'];
@@ -363,7 +371,7 @@ function drawHome(t){
   if(!drawCover(BG)){ctx.fillStyle='#d9efd0';ctx.fillRect(0,-OY,W,SH);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,SH)}
   if(sl||dark){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,-OY,W,SH)}
   if(!p)return;
-  if(p.egg){drawEgg(eggLook(eggFolder(p.line)),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
+  if(p.egg){drawEgg(eggFolder(p.line),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
   // movement
   if(!sl&&!p.sick&&!p.injured&&MODE==='home'&&!feeding(t)){
     if(t>pet.until){pet.walk=Math.random()<.6;pet.until=t+rand(1500,3500);pet.t0=t;if(Math.random()<.4)pet.dir*=-1}
@@ -395,8 +403,10 @@ function drawHome(t){
   if(attn&&Math.floor(t/400)%2){ctx.fillStyle='#e74c3c';ctx.beginPath();ctx.arc(300,20,12,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('!',300,26);ctx.textAlign='left'}
 }
 function poopAt(x,y){ctx.fillStyle='#7b4a22';ctx.beginPath();ctx.ellipse(x,y,9,5,0,0,7);ctx.ellipse(x,y-6,6,4,0,0,7);ctx.ellipse(x,y-11,3,3,0,0,7);ctx.fill()}
-function drawEgg(L,cx,by,s){
+function drawEgg(f,cx,by,s){
   ctx.save();ctx.translate(cx,by);ctx.rotate(Math.sin(now()/180)*.08*(s>1.1?2:1));
+  if(EGGS.complete&&EGGS.naturalWidth){const h=88,w=h*89/115;ctx.imageSmoothingEnabled=true;try{ctx.filter=`hue-rotate(${eggTint(f)}deg)`}catch(e){}ctx.drawImage(EGGS,eggDesign(f)*89,0,89,115,-w/2,-h,w,h);ctx.filter='none';ctx.imageSmoothingEnabled=false;ctx.restore();return}
+  const L=eggLook(f);
   ctx.fillStyle=L.c1;ctx.strokeStyle='#3a2a20';ctx.lineWidth=3;
   ctx.beginPath();ctx.ellipse(0,-42,32,42,0,0,7);ctx.fill();ctx.stroke();
   ctx.fillStyle=L.c2;L.spots.forEach(([x,y,r])=>{ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()});
@@ -1030,7 +1040,7 @@ function intelPanel(f){
      row(n>=5,'Key stat (5 defeats)',stat)+
      row(n>=10,'Full requirements (10 defeats)',full)}`);
 }
-const eggSvg=f=>{const L=eggLook(f);return `<svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${L.c1}" stroke="#3a2a20" stroke-width="3"/>${L.spots.map(([x,y,r])=>`<circle cx="${42+x}" cy="${98+y}" r="${r}" fill="${L.c2}"/>`).join('')}</svg>`};
+const eggSvg=f=>{if(EGGS.complete&&EGGS.naturalWidth)return `<div class="eggart" style="background-position:${-eggDesign(f)*71}px 0;filter:hue-rotate(${eggTint(f)}deg)"></div>`;const L=eggLook(f);return `<svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${L.c1}" stroke="#3a2a20" stroke-width="3"/>${L.spots.map(([x,y,r])=>`<circle cx="${42+x}" cy="${98+y}" r="${r}" fill="${L.c2}"/>`).join('')}</svg>`};
 async function eggPanel(){
   if(!S.eggs||!S.eggs.length){
     if(!S.quizDone&&!S.storage.length){quizPanel(0,[]);return}
