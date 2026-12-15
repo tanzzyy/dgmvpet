@@ -138,12 +138,15 @@ function getAnim(f,a){
   const o=SPR[k]={frames:[],done:false};
   // frames load into a side list; the animation only becomes playable once every frame has arrived
   // some folders skip frame numbers (e.g. f_000, f_001, f_003…): skip the gaps and only stop after a whole batch is missing
-  (async()=>{const b=await hostFor(f),got=[];for(let n=0;n<MAX_FRAMES;n+=8){const imgs=await Promise.all([...Array(8)].map((_,i)=>loadImg(fpathB(b,f,a,n+i))));
-    for(const i of imgs)if(i)got.push(i);if(!o.first&&got[0])o.first=got[0];if(imgs.every(i=>!i))break}o.frames=got;o.done=true})();
+  // stop once 3 numbers in a row are missing (tolerates small gaps without fetching a whole extra batch)
+  (async()=>{const b=await hostFor(f),got=[];let miss=0;
+    for(let n=0;n<MAX_FRAMES&&miss<3;n+=8){const imgs=await Promise.all([...Array(8)].map((_,i)=>loadImg(fpathB(b,f,a,n+i))));
+      for(const i of imgs){if(i){got.push(i);miss=0}else miss++}if(!o.first&&got[0])o.first=got[0]}
+    o.frames=got;o.done=true})();
   return o;
 }
 function idleRef(f){const a=getAnim(f,'idle');return a.frames[0]||a.first}
-function preloadMon(f){if(f)['idle','walking','attack','faint'].forEach(a=>getAnim(f,a))}
+async function preloadMon(f){if(!f)return;for(const a of['idle','attack','walking','faint']){const o=getAnim(f,a);while(!o.done)await new Promise(r=>setTimeout(r,60))}}
 async function hasSprite(f){if(f in HAS)return HAS[f];const b=await hostFor(f);return HAS[f]=!!(await loadImg(fpathB(b,f,'idle',0)))}
 function blob(cx,by,r){ctx.fillStyle='#8a8f9e';ctx.beginPath();ctx.ellipse(cx,by-r,r,r,0,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(cx-r*.4,by-r*1.2,r*.22,r*.3);ctx.fillRect(cx+r*.18,by-r*1.2,r*.22,r*.3)}
 function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1,fi){
