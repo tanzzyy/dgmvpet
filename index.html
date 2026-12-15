@@ -121,10 +121,11 @@ function getAnim(f,a){
 }
 async function hasSprite(f){if(f in HAS)return HAS[f];const i=await loadImg(fpath(f,'idle',0));return HAS[f]=!!i}
 function blob(cx,by,r){ctx.fillStyle='#8a8f9e';ctx.beginPath();ctx.ellipse(cx,by-r,r,r,0,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(cx-r*.4,by-r*1.2,r*.22,r*.3);ctx.fillRect(cx+r*.18,by-r*1.2,r*.22,r*.3)}
-function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1){
+function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1,fi){
   let a=getAnim(f,anim);if(!a.frames.length&&anim!=='idle')a=getAnim(f,'idle');
   if(!a.frames.length){blob(cx,by,box*.3);return}
   let i=Math.floor((now()-t0)/62.5);i=loop?i%a.frames.length:Math.min(i,a.frames.length-1);
+  if(typeof fi==='function')i=Math.max(0,Math.min(fi(a.frames.length),a.frames.length-1));
   const img=a.frames[i],ref=getAnim(f,'idle').frames[0],b=ref?boundsOf(f,ref):null;
   ctx.save();ctx.globalAlpha=alpha;ctx.translate(cx,by);if(flip)ctx.scale(-1,1);
   if(b){// same scale and anchor for every animation: idle body fills the box, feet on the ground line
@@ -262,6 +263,9 @@ const GROUND=228;// home: feet line in scene pixels (on the front grass strip)
 const pet={x:160,dir:1,walk:false,until:0,t0:0,feedT:-1e9,flush:0,happy:0};
 // meat.png: 4 frames of 116x51 (whole, bitten, scraps, bone); poop.png: 4 frames of 112x153 (stink loop), base at the bottom
 const MEAT=new Image();MEAT.src='meat.png';const POOP=new Image();POOP.src='poop.png';
+// sick: faint animation from SICK_START, then rock back and forth over SICK_LOOP frames
+const SICK_START=4,SICK_LOOP=4,SICK_FRAME_MS=140;
+const sickFrame=t=>n=>{if(n<=SICK_START)return n-1;const last=Math.min(n-1,SICK_START+SICK_LOOP-1),span=last-SICK_START;if(span<=0)return last;const k=Math.floor(t/SICK_FRAME_MS)%(span*2);return SICK_START+(k<=span?k:span*2-k)};
 const FEED_X=110,FEED_MS=2600,MEAT_FRAME_MS=600;
 const feeding=t=>t-pet.feedT<FEED_MS;
 function drawSheet(img,fr,cw,ch,x,bottom,sc,alpha=1){if(!(img.complete&&img.naturalWidth))return false;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,fr*cw,0,cw,ch,x-cw*sc/2,bottom-ch*sc,cw*sc,ch*sc);ctx.restore();return true}
@@ -279,7 +283,8 @@ function drawHome(t){
     pet.x=Math.max(lo,Math.min(hi,pet.x));
   }else pet.walk=false;
   const anim=pet.happy>t?'attack':pet.walk?'walking':'idle',bob=feeding(t)&&t-pet.feedT<MEAT_FRAME_MS*3?-Math.abs(Math.sin((t-pet.feedT)/110))*4:0;
-  drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
+  if(p.sick)drawMon(p.folder,'faint',pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),0,false,dark?.35:1,sickFrame(t));
+  else drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
   for(let i=0;i<p.poop;i++){const x=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(!drawSheet(POOP,Math.floor((t+i*170)/250)%4,112,153,x,b,.22))poopAt(x,b)}
   if(pet.flush>t){const k=1-(pet.flush-t)/900;ctx.fillStyle='rgba(120,180,255,.75)';ctx.fillRect(W*k-40,150,60,80)}
