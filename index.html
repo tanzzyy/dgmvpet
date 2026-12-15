@@ -327,7 +327,7 @@ function lieFrames(f){
 }
 const sickFrame=(f,t)=>n=>{const L=lieFrames(f);if(!L)return n-1;if(L.length<2)return L[0];const span=L.length-1,k=Math.floor(t/SICK_FRAME_MS)%(span*2);return L[k<=span?k:span*2-k]};
 const PILL=new Image();PILL.src='pill.png';
-const WAVE=new Image();WAVE.src='wave.png';const FLUSH_MS=1500;
+const WAVE=new Image();WAVE.src='wave.png';const FLUSH_MS=1500,WAVE_W=250,WAVE_SINK=70;// wave width, and how far its bottom sits below the ground line (off screen)
 const FEED_X=110,FEED_MS=2600,MEAT_FRAME_MS=600;
 const feeding=t=>t-pet.feedT<FEED_MS;
 function drawSheet(img,fr,cw,ch,x,bottom,sc,alpha=1){if(!(img.complete&&img.naturalWidth))return false;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,fr*cw,0,cw,ch,x-cw*sc/2,bottom-ch*sc,cw*sc,ch*sc);ctx.restore();return true}
@@ -349,9 +349,9 @@ function drawHome(t){
   else drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
   for(let i=0;i<p.poop;i++){const x=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(!drawSheet(POOP,Math.floor((t+i*170)/250)%4,112,153,x,b,.22))poopAt(x,b)}
-  if(pet.flush>t){const k=1-(pet.flush-t)/FLUSH_MS,ww=170,wh=ww*202/360,x=-ww+k*(W+ww*1.4),front=x+ww*.85;
+  if(pet.flush>t){const k=1-(pet.flush-t)/FLUSH_MS,ww=WAVE_W,wh=ww*202/360,x=-ww+k*(W+ww*1.4),front=x+ww*.85;
     for(let i=0;i<pet.flushN;i++){const px=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(px>front)drawSheet(POOP,Math.floor(t/250)%4,112,153,px,b,.22)}
-    if(WAVE.complete&&WAVE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(WAVE,x,GROUND+18-wh,ww,wh);ctx.imageSmoothingEnabled=false}
+    if(WAVE.complete&&WAVE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(WAVE,x,GROUND+WAVE_SINK-wh,ww,wh);ctx.imageSmoothingEnabled=false}
     else{ctx.fillStyle='rgba(120,180,255,.75)';ctx.fillRect(x,GROUND-60,ww,70)}}
   if(feeding(t)){const e=t-pet.feedT,fr=Math.min(3,Math.floor(e/MEAT_FRAME_MS)),fade=e>FEED_MS-400?(FEED_MS-e)/400:1;
     const mx=pet.x+monHalfW(p.folder,BOX[p.stage])+26;
@@ -446,7 +446,7 @@ const TRAIN={
       if(g.jumps>=25){g.over=true;g.res='Perfect run!';g.resT=1;setTimeout(()=>endTrain('Perfect'),900)}}},
   tap(g){if(!g.over&&g.y===0){g.vy=-330;beep(660,.05)}},
   draw(g,t){if(!drawCover(DOJO))bg('#dbe6f7','#9fb3d6');
-    const fr=Math.floor(g.phase*12)%12,s0=ROPE_S,x0=160-150*s0,y0=DOJO_FLOOR-234*s0,behind=fr>=5&&fr<=8;
+    const fr=Math.floor(g.phase*12)%12,s0=ROPE_S,x0=160-150*s0,y0=DOJO_FLOOR-220*s0,behind=fr>=5&&fr<=8;
     const rope=()=>{if(ROPE.complete&&ROPE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(ROPE,fr*300,0,300,250,x0,y0,300*s0,250*s0);ctx.imageSmoothingEnabled=false}};
     if(behind)rope();
     drawMon(S.pet.folder,g.over&&g.res==='Tripped!'?'faint':'idle',160,DOJO_FLOOR+g.y,Math.min(70,BOX[S.pet.stage]*.7),flipFor(true),g.over?g.t0||(g.t0=now()):G.t0,!g.over);
@@ -490,7 +490,7 @@ const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=MEM_FLOOR-236*MEM_S;// table legs on t
 const MEM_KEYS=[{c:'#e74c3c',sx:0,ox:70,oy:15,w:115,h:73},{c:'#f1c40f',sx:115,ox:432,oy:15,w:115,h:73},{c:'#3498db',sx:231,ox:41,oy:93,w:127,h:79},{c:'#2ecc71',sx:358,ox:449,oy:93,w:127,h:79}];
 const memKeyRect=k=>({x:MEM_X+k.ox*MEM_S,y:MEM_Y+k.oy*MEM_S,w:k.w*MEM_S,h:k.h*MEM_S});
 const TURRET=new Image();TURRET.src='turret.png';const TUR_W=84;
-const ROPE=new Image();ROPE.src='rope.png';const ROPE_S=1.1,ROPE_CLEAR=12,ROPE_MIN=.55;// rope size, how high you must be when it passes, fastest swing (s)
+const ROPE=new Image();ROPE.src='rope.png';const ROPE_S=1.05,ROPE_CLEAR=12,ROPE_MIN=.55;// rope size, how high you must be when it passes, fastest swing (s)
 const DOJO=new Image();DOJO.src='dojo.png';const BAG=new Image();BAG.src='sandbag.png';
 function drawCover(img){if(!(img.complete&&img.naturalWidth))return false;const s=Math.max(W/img.naturalWidth,SH/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,(W-w)/2,-OY+(SH-h)/2,w,h);ctx.imageSmoothingEnabled=false;return true}
 // terrain art (bg.png) for battles and adventure: scaled to fill the screen, shifted so its front grass strip sits under the given feet line
