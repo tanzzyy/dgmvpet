@@ -265,9 +265,17 @@ const GROUND=228;// home: feet line in scene pixels (on the front grass strip)
 const pet={x:160,dir:1,walk:false,until:0,t0:0,feedT:-1e9,flush:0,happy:0};
 // meat.png: 4 frames of 116x51 (whole, bitten, scraps, bone); poop.png: 4 frames of 112x153 (stink loop), base at the bottom
 const MEAT=new Image();MEAT.src='meat.png';const POOP=new Image();POOP.src='poop.png';
-// sick: faint animation from SICK_START, then rock back and forth over SICK_LOOP frames
-const SICK_START=4,SICK_LOOP=4,SICK_FRAME_MS=140;
-const sickFrame=t=>n=>{if(n<=SICK_START)return n-1;const last=Math.min(n-1,SICK_START+SICK_LOOP-1),span=last-SICK_START;if(span<=0)return last;const k=Math.floor(t/SICK_FRAME_MS)%(span*2);return SICK_START+(k<=span?k:span*2-k)};
+// sick/injured: loop only the faint frames where the Digimon is already lying down.
+// "Lying down" = frames whose visible height is within LIE_TOL of the shortest frame (measured once per Digimon).
+const LIE_TOL=1.15,SICK_FRAME_MS=160,LIE={},FH=new WeakMap();
+function visH(img){if(FH.has(img))return FH.get(img);let h=img.height;try{const w=img.width,H0=img.height,c=document.createElement('canvas');c.width=w;c.height=H0;const x=c.getContext('2d');x.drawImage(img,0,0);const d=x.getImageData(0,0,w,H0).data;let y0=H0,y1=-1;for(let y=0;y<H0;y++)for(let i=0;i<w;i++)if(d[(y*w+i)*4+3]>20){if(y<y0)y0=y;y1=y;break}h=y1<0?0:y1-y0+1}catch(e){}FH.set(img,h);return h}
+function lieFrames(f){
+  if(LIE[f])return LIE[f];const a=getAnim(f,'faint');if(!a.done||!a.frames.length)return null;
+  const hs=a.frames.map(visH),min=Math.min(...hs.filter(h=>h>0));let idx=hs.map((h,i)=>h>0&&h<=min*LIE_TOL?i:-1).filter(i=>i>=0);
+  const first=idx.length?idx[0]:a.frames.length-1;idx=[];for(let i=first;i<a.frames.length;i++)idx.push(i);// from the first lying frame to the end
+  return LIE[f]=idx;
+}
+const sickFrame=(f,t)=>n=>{const L=lieFrames(f);if(!L)return n-1;if(L.length<2)return L[0];const span=L.length-1,k=Math.floor(t/SICK_FRAME_MS)%(span*2);return L[k<=span?k:span*2-k]};
 const FEED_X=110,FEED_MS=2600,MEAT_FRAME_MS=600;
 const feeding=t=>t-pet.feedT<FEED_MS;
 function drawSheet(img,fr,cw,ch,x,bottom,sc,alpha=1){if(!(img.complete&&img.naturalWidth))return false;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,fr*cw,0,cw,ch,x-cw*sc/2,bottom-ch*sc,cw*sc,ch*sc);ctx.restore();return true}
@@ -285,7 +293,7 @@ function drawHome(t){
     pet.x=Math.max(lo,Math.min(hi,pet.x));
   }else pet.walk=false;
   const anim=pet.happy>t?'attack':pet.walk?'walking':'idle',bob=feeding(t)&&t-pet.feedT<MEAT_FRAME_MS*3?-Math.abs(Math.sin((t-pet.feedT)/110))*4:0;
-  if(p.sick||p.injured)drawMon(p.folder,'faint',pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),0,false,dark?.35:1,sickFrame(t));
+  if(p.sick||p.injured)drawMon(p.folder,'faint',pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),0,false,dark?.35:1,sickFrame(p.folder,t));
   else drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
   for(let i=0;i<p.poop;i++){const x=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(!drawSheet(POOP,Math.floor((t+i*170)/250)%4,112,153,x,b,.22))poopAt(x,b)}
