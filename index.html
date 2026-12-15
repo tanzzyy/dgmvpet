@@ -65,7 +65,7 @@ textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;borde
 <script>
 {
 // ---------- config ----------
-const BASES=['https://raw.githubusercontent.com/dannyphang/digimon-up-sprites/main/','https://cdn.jsdelivr.net/gh/dannyphang/digimon-up-sprites@main/'];
+const BASES=['https://cdn.jsdelivr.net/gh/dannyphang/digimon-up-sprites@main/','https://raw.githubusercontent.com/dannyphang/digimon-up-sprites/main/'];
 const STAGES=['Baby I','Baby II','Rookie','Champion','Ultimate','Mega','Mega+'];
 const CAPS=[10,30,100,250,500,999,999];
 const STAGE_DUR=[600,21600,64800,108000,151200,259200,Infinity];// Baby I 10m, Baby II 6h, Rookie 18h, Champion 30h, Ultimate 42h → Mega in ~4 days
@@ -127,22 +127,29 @@ function boundsOf(f,img){
     BOUNDS[f]=x1<0?null:{x0,y0,x1:x1+1,y1:y1+1}}catch(e){BOUNDS[f]=null}
   return BOUNDS[f];
 }
-const fpath=(f,a,n)=>BASE+'baked/'+f+'/'+a+'/f_'+String(n).padStart(3,'0')+'.png';
+const HOST={};// folder -> host that works for it
+const fpathB=(b,f,a,n)=>b+'baked/'+f+'/'+a+'/f_'+String(n).padStart(3,'0')+'.png';
+const fpath=(f,a,n)=>fpathB(HOST[f]||BASE,f,a,n);
+async function hostFor(f){if(HOST[f])return HOST[f];for(const b of[BASE,...BASES.filter(x=>x!==BASE)]){if(await loadImg(fpathB(b,f,'idle',0)))return HOST[f]=b}return HOST[f]=BASE}
 function getAnim(f,a){
   const k=f+'/'+a;if(SPR[k])return SPR[k];
   const o=SPR[k]={frames:[],done:false};
-  (async()=>{for(let n=0;n<64;n+=8){const imgs=await Promise.all([...Array(8)].map((_,i)=>loadImg(fpath(f,a,n+i))));
-    for(const i of imgs){if(!i){o.done=true;return}o.frames.push(i)}}o.done=true})();
+  // frames load into a side list; the animation only becomes playable once every frame has arrived
+  (async()=>{const b=await hostFor(f),got=[];for(let n=0;n<64;n+=8){const imgs=await Promise.all([...Array(8)].map((_,i)=>loadImg(fpathB(b,f,a,n+i))));
+    let end=false;for(const i of imgs){if(!i){end=true;break}got.push(i)}if(!o.first&&got[0])o.first=got[0];if(end)break}o.frames=got;o.done=true})();
   return o;
 }
-async function hasSprite(f){if(f in HAS)return HAS[f];const i=await loadImg(fpath(f,'idle',0));return HAS[f]=!!i}
+function idleRef(f){const a=getAnim(f,'idle');return a.frames[0]||a.first}
+function preloadMon(f){if(f)['idle','walking','attack','faint'].forEach(a=>getAnim(f,a))}
+async function hasSprite(f){if(f in HAS)return HAS[f];const b=await hostFor(f);return HAS[f]=!!(await loadImg(fpathB(b,f,'idle',0)))}
 function blob(cx,by,r){ctx.fillStyle='#8a8f9e';ctx.beginPath();ctx.ellipse(cx,by-r,r,r,0,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(cx-r*.4,by-r*1.2,r*.22,r*.3);ctx.fillRect(cx+r*.18,by-r*1.2,r*.22,r*.3)}
 function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1,fi){
-  let a=getAnim(f,anim);if(!a.frames.length&&anim!=='idle')a=getAnim(f,'idle');
-  if(!a.frames.length){blob(cx,by,box*.3);return}
-  let i=Math.floor((now()-t0)/62.5);i=loop?i%a.frames.length:Math.min(i,a.frames.length-1);
-  if(typeof fi==='function')i=Math.max(0,Math.min(fi(a.frames.length),a.frames.length-1));
-  const img=a.frames[i],ref=getAnim(f,'idle').frames[0],b=ref?boundsOf(f,ref):null;
+  let a=getAnim(f,anim);if(!a.done&&anim!=='idle')a=getAnim(f,'idle');
+  const fr=a.frames.length?a.frames:a.first?[a.first]:[];
+  if(!fr.length){blob(cx,by,box*.3);return}
+  let i=Math.floor((now()-t0)/62.5);i=loop?i%fr.length:Math.min(i,fr.length-1);
+  if(typeof fi==='function')i=Math.max(0,Math.min(fi(fr.length),fr.length-1));
+  const img=fr[i],ref=idleRef(f),b=ref?boundsOf(f,ref):null;
   ctx.save();ctx.globalAlpha=alpha;ctx.translate(cx,by);if(flip)ctx.scale(-1,1);
   if(b){// same scale and anchor for every animation: idle body fills the box, feet on the ground line
     const cw=b.x1-b.x0,ch=b.y1-b.y0,s=Math.min(box/ch,box*MAX_W/cw);
@@ -151,7 +158,7 @@ function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1,fi){
   ctx.restore();
 }
 const MAX_W=1.15;// widest a Digimon may be, as a multiple of its height box
-function monHalfW(f,box){const ref=getAnim(f,'idle').frames[0],b=ref?boundsOf(f,ref):null;if(!b)return box/2;const cw=b.x1-b.x0,ch=b.y1-b.y0;return cw*Math.min(box/ch,box*MAX_W/cw)/2}
+function monHalfW(f,box){const ref=idleRef(f),b=ref?boundsOf(f,ref):null;if(!b)return box/2;const cw=b.x1-b.x0,ch=b.y1-b.y0;return cw*Math.min(box/ch,box*MAX_W/cw)/2}
 // sprites are assumed to face left; "Flip sprites" in Menu swaps that
 const flipFor=faceRight=>S.facesRight?!faceRight:faceRight;
 
@@ -250,7 +257,7 @@ function intelNote(f){const n=S.kills?.[f]||0;return INTEL_AT.includes(n)?' New 
 function addDex(f){if(!f)return;S.dex=S.dex||{};if(!S.dex[f]){S.dex[f]=Date.now();return true}return false}
 function hatch(){
   const p=S.pet,L=LINES.find(l=>l.id===p.line);
-  p.egg=false;p.folder=L.path[0];addDex(p.folder);p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
+  p.egg=false;p.folder=L.path[0];addDex(p.folder);preloadMon(p.folder);p.stage=Math.max(0,stageIdx(p.folder));p.stageT=0;
   jingle([523,659,784,1046]);toast(nameOf(p.folder)+' hatched!');save();
 }
 // Each Digimon's evolution requirements are made from its data, the same every time:
@@ -279,7 +286,7 @@ async function evolve(){
   evo={from:p.folder,to:target,t0:now()};MODE='evo';msg('Digivolving…');
   jingle([392,523,659,784,1046,1318],140);
   setTimeout(()=>{
-    p.folder=target;addDex(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
+    p.folder=target;addDex(target);preloadMon(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
     p.evolving=false;evo=null;MODE='home';msg('');
     if(!nextCands(target,p.stage).length&&!(L&&L.path[p.stage+1]))p.final=true;
     toast('Digivolved into '+nameOf(target)+'!'+(p.final?' Final form!':''));save();
@@ -463,7 +470,7 @@ function bigText(t,c){ctx.font='bold 34px system-ui';ctx.textAlign='center';ctx.
 function startTrain(k){
   if(!canAct(true))return;closePanel();
   const p=S.pet;p.hunger--;p.weight=Math.max(1,p.weight-1);
-  const def=TRAIN[k];G={k,def,g:def.init(),t0:now()};if(def.start)def.start(G.g);
+  preloadMon(p.folder);const def=TRAIN[k];G={k,def,g:def.init(),t0:now()};if(def.start)def.start(G.g);
   setMode('train',[['quit','Quit','dark']]);msg('');// instructions show in the mini-game's own top bar
   beep(784);
 }
@@ -1079,7 +1086,7 @@ async function boot(){
   const gap=(Date.now()-(S.last||Date.now()))/1000;lastReal=Date.now();
   if(gap>1)advance(gap);
   if(S.pet&&S.pet.evolving)S.pet.evolving=false;
-  if(!S.pet)eggPanel();else if(S.pet.folder)getAnim(S.pet.folder,'idle');
+  if(!S.pet)eggPanel();else if(S.pet.folder)preloadMon(S.pet.folder);
   save();
 }
 boot();
