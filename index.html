@@ -34,6 +34,7 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 .st{display:grid;grid-template-columns:70px 1fr 64px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.btns button{flex:1 1 40%}
+#joinCode{width:100%;font:800 28px system-ui;letter-spacing:.2em;text-align:center;text-transform:uppercase;padding:10px;border-radius:12px;border:2px solid #f1dcc8;margin-top:6px}
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
 #toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
@@ -464,25 +465,28 @@ async function startBattle(ctxName,zone,boss){
   const f=await pickOpp(p.stage);if(!f){msg('');toast('No opponent found');return}
   const os=oppStats(zone,boss),ms={pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd};
   B={ctx:ctxName,zone,boss,ph:'choose',t0:now(),
-     me:{f:p.folder,...ms,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now()},
-     op:{f,...os,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f)},text:'',picks:null};
+     me:{f:p.folder,...ms,st:p.stage,bond:p.bond,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now()},
+     op:{f,...os,st:p.stage,bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f)},text:'',picks:null};
   getAnim(f,'idle');getAnim(f,'attack');getAnim(f,'faint');getAnim(p.folder,'attack');getAnim(p.folder,'faint');
   setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special']]);
   msg((boss?'BOSS: ':'A wild ')+nameOf(f)+' appears!');beep(330,.15);
 }
 function cpuPick(attr){const w={Virus:[.5,.25,.25],Vaccine:[.25,.5,.25],Data:[.25,.25,.5]}[attr]||[1/3,1/3,1/3];const r=Math.random();return r<w[0]?'attack':r<w[0]+w[1]?'guard':'special'}
-function choose(pk){
-  if(!B||B.ph!=='choose')return;
-  const op=cpuPick(B.op.attr),me=B.me,o=B.op;let win,lose,wp,mult=1;
-  if(pk===op){win=me.spd>o.spd?me:o.spd>me.spd?o:(Math.random()<.5?me:o);mult=.5;wp=win===me?pk:op}
-  else if(BEATS[pk]===op){win=me;wp=pk}else{win=o;wp=op}
-  lose=win===me?o:me;
-  let d=(6+win.pow*.6+(wp==='special'?win.mnd*.6:0))*60/(60+lose.grd)*mult*rand(.85,1.15);
-  if(win===me)d*=1+(S.pet.bond-50)/500;
+// rules for one turn between side a and side b; returns winner side, winning pick, damage and note
+function resolve(A,Bc,pa,pb){
+  let w,wp,mult=1;
+  if(pa===pb){w=A.spd>Bc.spd?'a':Bc.spd>A.spd?'b':(Math.random()<.5?'a':'b');mult=.5;wp=pa}
+  else if(BEATS[pa]===pb){w='a';wp=pa}else{w='b';wp=pb}
+  const W=w==='a'?A:Bc,L=w==='a'?Bc:A;
+  let d=(6+W.pow*.6+(wp==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500);
   let note='';
-  if(Math.random()<lose.spd/(lose.spd+win.spd+60)*.4){d=0;note=' Dodged!'}
-  else if(Math.random()<win.mnd/(win.mnd+120)){d*=1.5;note=' Critical!'}
-  d=d?Math.max(1,Math.round(d)):0;
+  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4){d=0;note=' Dodged!'}
+  else if(Math.random()<W.mnd/(W.mnd+120)){d*=1.5;note=' Critical!'}
+  return{w,wp,d:d?Math.max(1,Math.round(d)):0,note};
+}
+// animates one resolved turn; onEnd(won) runs when someone faints
+function playTurn(winMe,wp,d,note,pk,op,onEnd){
+  const me=B.me,o=B.op,win=winMe?me:o,lose=winMe?o:me;
   const why=pk===op?'Both chose '+PN[pk]+', the faster one strikes':PN[wp]+' beats '+PN[wp===pk?op:pk];
   B.picks=[pk,op];B.ph='anim';win.anim='attack';win.at=now();
   // effects: Guard winner flashes a shield; Special fires an energy ball; impact burst when the hit lands
@@ -492,9 +496,14 @@ function choose(pk){
   if(d)FX.push({k:'burst',x:lx,c:wp==='special'?col:'#fff3b0',big:crit,t0:T+880,dur:450});
   else FX.push({k:'ghost',who:lose,t0:T+820,dur:420});
   if(crit){FX.push({k:'shake',t0:T+880,dur:320});FX.push({k:'text',x:lx,txt:'CRITICAL!',t0:T+880,dur:700})}
-  msg('You: '+PN[pk]+' · Foe: '+PN[op]+' → '+why+'.'+note);beep(win===me?880:220,.1);
+  msg('You: '+PN[pk]+' · Foe: '+PN[op]+' → '+why+'.'+note);beep(winMe?880:220,.1);
   setTimeout(()=>{if(!B)return;lose.hp=Math.max(0,lose.hp-d);B.dmg={who:lose,n:d,t:now()};win.anim='idle';win.at=now();if(d)beep(120,.08,'square',.08);
-    if(lose.hp<=0){lose.anim='faint';lose.at=now();B.ph='end';setTimeout(()=>endBattle(lose===o),1600)}else B.ph='choose'},900);
+    if(lose.hp<=0){lose.anim='faint';lose.at=now();B.ph='end';setTimeout(()=>onEnd(lose===o),1600)}else{B.ph='choose';if(B.ctx==='pvp')NET&&(NET.myPick=null)}},900);
+}
+function choose(pk){
+  if(!B||B.ph!=='choose')return;
+  const op=cpuPick(B.op.attr),r=resolve(B.me,B.op,pk,op);
+  playTurn(r.w==='a',r.wp,r.d,r.note,pk,op,endBattle);
 }
 function endBattle(won){
   const b=B;B=null;const p=S.pet;p.battles++;
@@ -504,9 +513,11 @@ function endBattle(won){
     else{const k=pick(STATK);addStat(k,2);txt=STATN[k]+' +2'}
     jingle([523,659,784,1046]);
     if(b.boss&&b.ctx==='adv'){S.adv.step=0;if(S.adv.unlocked<ZONES.length&&b.zone+1>=S.adv.unlocked){S.adv.unlocked=b.zone+2;txt+=' '+ZONES[b.zone+1].n+' unlocked!'}else if(b.zone===ZONES.length-1)txt+=' You cleared every zone!'}
-  }else{p.injured=true;txt='Your Digimon is injured. Give it Medicine.';beep(180,.3,'sawtooth')}
+  }else{p.injured=true;txt='Your Digimon is injured. Give it Medicine.';beep(180,.3,'sawtooth');
+    if(b.ctx==='adv'){S.adv.step=0;txt+=' Adventure progress in '+ZONES[b.zone].n+' was reset to step 0.'}}
   save();
-  if(b.ctx==='adv'&&!(b.boss&&won))enterAdv();else{setMode('home');msg('')}
+  // adventure: keep going only after a win; a loss (or the boss win) sends you home
+  if(b.ctx==='adv'&&won&&!b.boss)enterAdv();else{setMode('home');msg('')}
   if(b.boss&&won&&b.ctx==='adv'){setMode('home');msg('')}
   openPanel(`<h2>${won?'You win!':'You lost'}</h2><p>${esc(txt)}</p><p style="opacity:.6">Battles this stage: ${p.wins}/${p.battles} won</p>`);
 }
@@ -536,10 +547,10 @@ function drawFX(t,phase){
 function drawBattle(t){
   const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
   const z=ZONES[B.zone]||ZONES[0];bg(z.sky,z.g);
-  const box=Math.min(110,BOX[S.pet.stage]);
+  const box=Math.min(110,BOX[B.me.st??S.pet.stage]),boxO=Math.min(110,BOX[B.op.st??S.pet.stage]);
   drawFX(t,'back');
   drawMon(B.me.f,B.me.anim,85,200,box,flipFor(true),B.me.at,B.me.anim!=='faint');
-  drawMon(B.op.f,B.op.anim,235,200,box*(B.boss?1.15:1),flipFor(false),B.op.at,B.op.anim!=='faint');
+  drawMon(B.op.f,B.op.anim,235,200,boxO*(B.boss?1.15:1),flipFor(false),B.op.at,B.op.anim!=='faint');
   drawFX(t,'front');ctx.restore();
   const hp=(c,x,al)=>{ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,8,140,34);ctx.fillStyle='#fff';ctx.font='bold 11px system-ui';ctx.textAlign=al;ctx.fillText(nameOf(c.f)+'  '+c.hp+'/'+c.max,al==='left'?x+6:x+134,21);
     ctx.fillStyle='#444';ctx.fillRect(x+6,27,128,8);ctx.fillStyle=c.hp/c.max>.3?'#2ecc71':'#e74c3c';ctx.fillRect(x+6,27,128*c.hp/c.max,8)};
@@ -564,7 +575,7 @@ function advNext(){
   if(p.hunger<1){toast('Too hungry to go on. Leave and feed it');return}
   A.busy=true;A.walkT=now()+900;msg('Walking…');beep(520,.05);
   setTimeout(()=>{
-    S.adv.step++;if(S.adv.step%3===0)p.hunger=Math.max(0,p.hunger-1);
+    S.adv.step=Math.min(10,S.adv.step+1);if(S.adv.step%3===0)p.hunger=Math.max(0,p.hunger-1);
     const s=S.adv.step;
     if(s>=10){A.busy=false;startBattle('adv',S.adv.zone,true);return}
     const r=Math.random();
@@ -585,6 +596,247 @@ function drawAdv(t){
   for(let i=0;i<10;i++){ctx.fillStyle=i<S.adv.step?'#f39c12':'rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(52+i*24,20,i===9?8:6,0,7);ctx.fill()}
 }
 
+// ---------- friend battle: direct phone-to-phone link (PeerJS) ----------
+// The host's game decides each turn and sends the result, so both screens always match.
+const PEER_LIB='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',ROOM_PREFIX='dvpet-room-';
+let NET=null;
+function loadPeer(){return window.Peer?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=PEER_LIB;sc.onload=res;sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
+const newCode=()=>[...Array(4)].map(()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
+function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd,bond:p.bond}}
+function netSend(m){try{NET?.conn?.open&&NET.conn.send(m)}catch(e){}}
+function netClose(){if(!NET)return;const n=NET;NET=null;try{n.conn?.close()}catch(e){}try{n.peer?.destroy()}catch(e){}}
+function netLost(why){if(!NET&&!(B&&B.ctx==='pvp')&&!C)return;netClose();if((B&&B.ctx==='pvp')||C||['netlobby','coop','cbattle'].includes(MODE)){B=null;C=null;setMode('home');msg('')}closePanel();toast(why||'Connection lost')}
+function friendsPanel(){
+  if(!canAct(false))return;
+  openPanel(`<h2>Friends</h2><p>Battle a friend, or go on an adventure together. Both phones must be online with this game open.</p>
+   <div class="btns"><button class="alt" data-p="net_host">Create a room</button></div>
+   <p style="margin-top:16px"><b>Join a friend's room</b></p>
+   <input id="joinCode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE">
+   <div class="btns"><button data-p="net_join">Join</button></div>`);
+}
+function waitPanel(html){openPanel(html+'<div class="btns"><button class="dark" data-p="net_cancel">Cancel</button></div>',false)}
+async function netStart(host,code){
+  try{await loadPeer()}catch(e){toast('Could not load the connection. Check your internet.');return}
+  netClose();
+  const peer=host?new Peer(ROOM_PREFIX+code):new Peer();
+  NET={peer,host,side:host?'h':'g',code,ready:{},picks:{},myPick:null,friend:null,helloSent:false};
+  waitPanel(host?'<h2>Room created</h2><p>Connecting…</p>':'<h2>Joining '+esc(code)+'</h2><p>Connecting…</p>');
+  peer.on('open',()=>{
+    if(!NET||NET.peer!==peer)return;
+    if(host)waitPanel(`<h2>Room code</h2><p style="font:800 44px system-ui;letter-spacing:.12em;text-align:center;margin:10px 0">${code}</p><p>Ask your friend to tap Menu → Friends → Join and type this code.</p><p style="opacity:.6">Waiting for your friend…</p>`);
+    else setupConn(peer.connect(ROOM_PREFIX+code,{reliable:true}));
+  });
+  peer.on('connection',c=>{if(!NET||!host||NET.conn){try{c.close()}catch(e){}return}setupConn(c)});
+  peer.on('error',e=>{
+    if(!NET||NET.peer!==peer)return;
+    if(host&&e.type==='unavailable-id'){netStart(true,newCode());return}
+    const why=e.type==='peer-unavailable'?'No room with that code. Check it and try again.':e.type==='network'||e.type==='server-error'||e.type==='socket-error'?'Could not reach the connection server. Check your internet.':'Connection problem ('+e.type+')';
+    netClose();closePanel();toast(why);
+  });
+}
+function setupConn(c){
+  NET.conn=c;
+  c.on('open',()=>{NET&&(NET.helloSent=true);netSend({t:'hello',mon:myMon()})});
+  c.on('data',onNet);
+  c.on('close',()=>netLost('Your friend disconnected'));
+  c.on('error',()=>netLost('Connection lost'));
+}
+function mkSide(m){const st={pow:m.pow,grd:m.grd,spd:m.spd,mnd:m.mnd};getAnim(m.f,'idle');getAnim(m.f,'attack');getAnim(m.f,'faint');
+  return{f:m.f,...st,st:m.st,bond:m.bond,hp:maxHP(st),max:maxHP(st),anim:'idle',at:now(),attr:attrOf(m.f)}}
+function pvpLobby(){
+  FX=[];NET.ready={};NET.picks={};NET.myPick=null;
+  B={ctx:'pvp',zone:0,boss:false,ph:'lobby',t0:now(),me:mkSide(myMon()),op:mkSide(NET.friend)};
+  setMode('battle',[['ready','Ready','alt'],['back','Back','dark']]);
+  msg('Your '+nameOf(B.me.f)+' vs their '+nameOf(B.op.f)+'. Tap Ready when you are set.');
+}
+function pvpBegin(){B.ph='choose';NET.picks={};NET.myPick=null;setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]);msg('Battle! Pick a move.');beep(330,.15)}
+function onNet(m){
+  if(!NET||!m)return;const other=NET.side==='h'?'g':'h';
+  if(m.t==='hello'){NET.friend=m.mon;if(!NET.helloSent){NET.helloSent=true;netSend({t:'hello',mon:myMon()})}closePanel();G=null;netLobby();jingle([523,784])}
+  else if(m.t==='ready'){NET.ready[other]=true;if(NET.host)pvpCheckStart();else if(B?.ph==='lobby')msg('Your friend is ready.')}
+  else if(m.t==='start'){pvpBegin()}
+  else if(m.t==='locked'){if(B?.ph==='choose')msg(NET.myPick?'Both locked in…':'Your friend has chosen. Your move!')}
+  else if(m.t==='pick'){if(NET.host){NET.picks.g=m.pk;pvpTryResolve()}}
+  else if(m.t==='turn'){pvpApply(m.r)}
+  else if(m.t==='leave'){netLost('Your friend left')}
+  else if(m.t==='tolobby'){netLobby()}
+  else if(m.t==='mode'){if(m.m==='battle')pvpLobby();else coopStart(m.zone)}
+  else if(m.t==='cready'){if(!C)return;NET.friend=m.mon||NET.friend;C.ready[other]=true;coopMsg();if(NET.host)coopTryStep()}
+  else if(m.t==='cstep'){coopApplyStep(m.step,m.ev)}
+  else if(m.t==='clocked'){if(!C)return;C.allyPick=m.pk;if(C.ph==='choose')msg(C.myPick?'Both locked in…':'Your friend picked '+PN[m.pk]+'. Match it for a combo, or pick differently to cover them.')}
+  else if(m.t==='cpick'){if(NET.host&&C){C.picks.g=m.pk;coopTryResolve()}}
+  else if(m.t==='cturn'){coopPlay(m.r)}
+}
+function pvpCheckStart(){if(NET.ready.h&&NET.ready.g){netSend({t:'start'});pvpBegin()}}
+function pvpAction(a){
+  if(a==='leave'){netSend({t:'leave'});netClose();B=null;setMode('home');msg('');return}
+  if(a==='back'){if(B.ph!=='lobby')return;netSend({t:'tolobby'});netLobby();return}
+  if(a==='ready'){if(B.ph!=='lobby'||NET.ready[NET.side])return;NET.ready[NET.side]=true;netSend({t:'ready'});msg('Waiting for your friend to tap Ready…');if(NET.host)pvpCheckStart();return}
+  if(B.ph!=='choose'||NET.myPick)return;
+  NET.myPick=a;msg('You chose '+PN[a]+'. Waiting for your friend…');netSend({t:'locked'});
+  if(NET.host){NET.picks.h=a;pvpTryResolve()}else netSend({t:'pick',pk:a});
+}
+function pvpTryResolve(){
+  if(!(NET.picks.h&&NET.picks.g)||B.ph!=='choose')return;
+  const r=resolve(B.me,B.op,NET.picks.h,NET.picks.g),res={w:r.w==='a'?'h':'g',wp:r.wp,d:r.d,note:r.note,ph:NET.picks.h,pg:NET.picks.g};
+  NET.picks={};netSend({t:'turn',r:res});pvpApply(res);
+}
+function pvpApply(r){
+  if(!B||B.ctx!=='pvp')return;const mine=NET.side==='h'?r.ph:r.pg,theirs=NET.side==='h'?r.pg:r.ph;
+  playTurn(r.w===NET.side,r.wp,r.d,r.note,mine,theirs,pvpEnd);
+}
+function pvpEnd(won){
+  const p=S.pet;p.battles++;let txt;
+  if(won){p.wins++;p.bond=Math.min(100,p.bond+1);const k=pick(STATK);addStat(k,2);txt=STATN[k]+' +2';jingle([523,659,784,1046])}
+  else{txt='Good fight! Friendly battles never injure your Digimon.';beep(200,.2,'sawtooth')}
+  save();
+  if(NET){pvpLobby();msg('Rematch? Tap Ready, or Leave.')}
+  openPanel(`<h2>${won?'You win!':'You lost'}</h2><p>${esc(txt)}</p>`);
+}
+// ---------- room lobby + co-op adventure ----------
+// Host's game decides steps, enemies and turn results; both games animate the same result.
+// Co-op rules: picks resolve against one enemy move; matching winning picks make a combo; a winning Guard covers your partner;
+// the enemy shows a hint (Mind makes it more reliable); you see your partner's pick once they lock in.
+let C=null;
+const HINT_TXT={attack:'Raising its fists…',guard:'Bracing itself…',special:'Glowing with power…'};
+const COMBO_TXT={attack:'DUAL STRIKE!',guard:'IRON WALL!',special:'COMBO BLAST!'};
+const COOP_HP=1.8,HIGHER_STAGE_CHANCE=.25;
+function netLobby(){
+  B=null;C=null;FX=[];
+  if(NET.host){setMode('netlobby',[['battle','Battle','alt'],['coop','Adventure','alt'],['leave','Leave','dark']]);msg('Connected! Choose Battle or Adventure.')}
+  else{setMode('netlobby',[['leave','Leave','dark']]);msg('Connected! Waiting for your friend to choose Battle or Adventure…')}
+}
+function netAction(m){
+  if(m==='leave'){netSend({t:'leave'});netClose();B=null;C=null;setMode('home');msg('');return}
+  if(MODE==='netlobby'){if(!NET.host)return;
+    if(m==='battle'){netSend({t:'mode',m:'battle'});pvpLobby()}
+    if(m==='coop')openPanel(`<h2>Adventure together</h2><p>Pick one of your unlocked zones. You both tap Ready before each step; losing a battle ends the run.</p><div class="btns">${ZONES.map((z,i)=>`<button data-p="cz_${i}" ${i>=S.adv.unlocked?'disabled':''} style="background:${z.sky}">${z.n}${i>=S.adv.unlocked?' (locked)':''}</button>`).join('')}</div>`);
+    return}
+  if(MODE==='coop'&&m==='ready')return coopReady();
+  if(MODE==='cbattle')return coopPick(m);
+}
+const otherSide=()=>NET.side==='h'?'g':'h';
+function coopStart(zone){C={zone,step:0,ready:{},picks:{},myPick:null,allyPick:null,stun:0,busy:false,walkT:0,ph:'walk'};FX=[];setMode('coop',[['ready','Ready','alt'],['leave','Leave','dark']]);coopMsg()}
+function coopMsg(){if(!C)return;const o=otherSide();msg(`${ZONES[C.zone].n} · step ${C.step}/10 · You: ${C.ready[NET.side]?'ready':'tap Ready'} · Friend: ${C.ready[o]?'ready':'not ready'}`)}
+function coopReady(){
+  if(!C||C.busy||C.ready[NET.side])return;const p=S.pet;
+  if(p.injured){toast('Injured! Leave and give Medicine first');return}
+  if(p.hunger<1){toast('Too hungry to go on. Feed it first');return}
+  C.ready[NET.side]=true;netSend({t:'cready',mon:myMon()});coopMsg();if(NET.host)coopTryStep();
+}
+async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===s0)).slice(0,10))if(await hasSprite(f))return{f,st:s0}}return null}
+async function makeEnemy(boss){
+  let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
+  const r=await pickByStage(st);if(!r)return null;
+  const c=CAPS[r.st],fr=(.12+C.zone*.16)*(boss?1.35:1),e={f:r.f,st:r.st,bond:50,boss};
+  STATK.forEach(k=>e[k]=Math.max(1,Math.round(c*fr*rand(.75,1.25))));e.max=e.hp=Math.round(maxHP(e)*COOP_HP*(boss?1.3:1));return e;
+}
+async function coopTryStep(){
+  if(!C||!C.ready.h||!C.ready.g||C.busy)return;C.ready={};C.busy=true;
+  const step=Math.min(10,C.step+1);let ev;
+  if(step>=10)ev={type:'battle',boss:true};else{const r=Math.random();ev=r<.5?{type:'battle',boss:false}:r<.8?{type:'item',item:pick(['meat','chip','bandage'])}:{type:'none'}}
+  if(ev.type==='battle'){ev.enemy=await makeEnemy(ev.boss);if(!ev.enemy)ev={type:'none'};else{const ep=cpuPick(attrOf(ev.enemy.f));C.ep=ep;ev.hint=makeHint(ep,ev.enemy)}}
+  netSend({t:'cstep',step,ev});coopApplyStep(step,ev);
+}
+function makeHint(ep,e){const avgM=(S.pet.mnd+NET.friend.mnd)/2,acc=.55+.3*avgM/(avgM+CAPS[e.st]*.5);return Math.random()<acc?ep:pick(['attack','guard','special'].filter(x=>x!==ep))}
+function coopApplyStep(step,ev){
+  if(!C)return;C.ready={};C.step=step;C.busy=true;C.walkT=now()+900;msg('Walking together…');beep(520,.05);
+  setTimeout(()=>{if(!C)return;C.busy=false;const p=S.pet;if(step%3===0)p.hunger=Math.max(0,p.hunger-1);
+    if(ev.type==='battle'){coopBattleStart(ev);return}
+    if(ev.type==='item'){let t;if(ev.item==='meat'){p.hunger=Math.min(4,p.hunger+1);t='You both found Meat! Hunger +1'}else if(ev.item==='chip'){const k=pick(STATK);addStat(k,2);t='You both found Data Chips! Your '+STATN[k]+' +2'}else{p.bond=Math.min(100,p.bond+2);t='You both found Bandages! Bond +2'}toast(t);jingle([784,1046])}
+    else toast('Nothing here…');
+    coopMsg();save()},900);
+}
+function coopSides(){const me=mkSide(myMon()),ally=mkSide(NET.friend);return NET.side==='h'?{h:me,g:ally}:{h:ally,g:me}}
+function coopBattleStart(ev){
+  const sd=coopSides(),e=ev.enemy;getAnim(e.f,'idle');getAnim(e.f,'attack');getAnim(e.f,'faint');
+  sd.e={...e,anim:'idle',at:now(),attr:attrOf(e.f)};
+  Object.assign(C,{sides:sd,boss:ev.boss,hint:ev.hint,stun:0,ph:'choose',picks:{},myPick:null,allyPick:null});FX=[];
+  setMode('cbattle',[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]);
+  msg((ev.boss?'BOSS: ':'A wild ')+nameOf(e.f)+' ('+STAGES[e.st]+') appears! Watch its hint.');beep(330,.15);
+}
+function coopPick(pk){
+  if(!C||C.ph!=='choose'||C.myPick)return;const mine=C.sides[NET.side];if(mine.hp<=0){toast('You are down. Your friend fights on!');return}
+  C.myPick=pk;netSend({t:'clocked',pk});
+  msg('You picked '+PN[pk]+'.'+(C.allyPick?(C.allyPick===pk?' Same as your friend: combo if it wins!':' Different from your friend.'):' Waiting for your friend…'));
+  if(NET.host){C.picks.h=pk;coopTryResolve()}else netSend({t:'cpick',pk});
+}
+function hitDmg(W,L,pk,mult){let d=(6+W.pow*.6+(pk==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500),note='';
+  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4)return{d:0,note:'Dodge!'};if(Math.random()<W.mnd/(W.mnd+120)){d*=1.5;note='Critical!'}return{d:Math.max(1,Math.round(d)),note}}
+function coopTryResolve(){
+  const sd=C.sides,alive=k=>sd[k].hp>0;
+  if(C.ph!=='choose'||(alive('h')&&!C.picks.h)||(alive('g')&&!C.picks.g))return;
+  const E=sd.e,ep=C.ep,stunned=C.stun>0,pk=C.picks,res={},ev=[];
+  for(const k of['h','g'])if(alive(k))res[k]=stunned?'win':BEATS[pk[k]]===ep?'win':BEATS[ep]===pk[k]?'lose':'tie';
+  const combo=alive('h')&&alive('g')&&pk.h===pk.g&&res.h==='win'&&!stunned?pk.h:null;
+  const cover=['h','g'].some(k=>res[k]==='win'&&pk[k]==='guard');
+  for(const k of['h','g']){if(!res[k])continue;
+    if(res[k]==='win'||(res[k]==='tie'&&sd[k].spd>=E.spd)){const h=hitDmg(sd[k],E,pk[k],res[k]==='tie'?.5:(combo==='attack'||combo==='special'?1.25:1));ev.push({from:k,to:'e',pk:pk[k],...h})}}
+  if(!stunned&&combo!=='guard')for(const k of['h','g']){if(!res[k])continue;
+    if(res[k]==='lose'||(res[k]==='tie'&&E.spd>sd[k].spd)){if(res[k]==='lose'&&cover)ev.push({from:'e',to:k,pk:ep,d:0,note:'Covered!'});else ev.push({from:'e',to:k,pk:ep,...hitDmg(E,sd[k],ep,res[k]==='tie'?.5:1)})}}
+  const r={ev,combo,picks:{...pk},ep,stunned,stunNext:combo==='special'&&Math.random()<.6?1:0};
+  C.ep=cpuPick(E.attr);r.hint=r.stunNext?'stunned':makeHint(C.ep,E);
+  netSend({t:'cturn',r});coopPlay(r);
+}
+const cx=k=>k==='e'?250:k===NET.side?75:142;
+function coopPlay(r){
+  if(!C||!C.sides)return;const sd=C.sides;C.ph='anim';C.picks={};
+  const myPk=r.picks[NET.side],alPk=r.picks[otherSide()];
+  msg((r.stunned?'The enemy is stunned! ':'Foe used '+PN[r.ep]+'. ')+(myPk?'You: '+PN[myPk]:'You are down')+' · Friend: '+(alPk?PN[alPk]:'down')+(r.combo?' → '+COMBO_TXT[r.combo]:''));
+  const T=now();
+  if(r.combo){FX.push({k:'text',x:160,txt:COMBO_TXT[r.combo],t0:T,dur:1100});FX.push({k:'shake',t0:T+100,dur:300});jingle([659,880,1175],90)}
+  r.ev.forEach((e,i)=>{const t0=T+(r.combo?500:0)+i*700;
+    setTimeout(()=>{if(!C||!C.sides)return;const A=sd[e.from];A.anim='attack';A.at=now();
+      const col=ATTR_COL[attrOf(A.f)]||'#fff',T2=now();
+      if(e.pk==='guard')FX.push({k:'shield',x:cx(e.from),t0:T2,dur:600});
+      if(e.pk==='special')FX.push({k:'ball',x0:cx(e.from),x1:cx(e.to),c:col,t0:T2+200,dur:420});
+      beep(e.from==='e'?220:880,.08);
+      setTimeout(()=>{if(!C||!C.sides)return;A.anim='idle';A.at=now();const D=sd[e.to];D.hp=Math.max(0,D.hp-e.d);
+        if(e.d){FX.push({k:'burst',x:cx(e.to),c:e.pk==='special'?col:'#fff3b0',big:e.note==='Critical!',t0:now(),dur:420});FX.push({k:'text',x:cx(e.to),txt:'-'+e.d+(e.note?' '+e.note:''),t0:now(),dur:800});beep(120,.08,'square',.08)}
+        else FX.push({k:'text',x:cx(e.to),txt:e.note||'Miss',t0:now(),dur:800});
+        if(D.hp<=0){D.anim='faint';D.at=now()}},480)},t0-T);
+  });
+  setTimeout(()=>{if(!C||!C.sides)return;
+    if(sd.e.hp<=0){C.ph='end';setTimeout(()=>coopBattleEnd(true),1400);return}
+    if(sd.h.hp<=0&&sd.g.hp<=0){C.ph='end';setTimeout(()=>coopBattleEnd(false),1400);return}
+    C.ph='choose';C.myPick=null;C.allyPick=null;C.stun=r.stunNext;C.hint=r.hint;
+    msg(sd[NET.side].hp<=0?'You are down. Your friend fights on!':r.stunNext?'The enemy is stunned! Free hit this turn.':'Pick a move. Watch the hint!')},(r.combo?500:0)+r.ev.length*700+700);
+}
+function coopBattleEnd(won){
+  if(!C)return;const p=S.pet,boss=C.boss,zone=C.zone;p.battles++;let txt;
+  if(won){p.wins++;p.bond=Math.min(100,p.bond+1);
+    if(boss){STATK.forEach(k=>addStat(k,3));txt='Boss defeated together! All stats +3.';if(zone+1<ZONES.length&&S.adv.unlocked<zone+2){S.adv.unlocked=zone+2;txt+=' '+ZONES[zone+1].n+' unlocked for you!'}}
+    else{const k=pick(STATK);addStat(k,2);txt='Victory! Your '+STATN[k]+' +2'}
+    jingle([523,659,784,1046])}
+  else{p.injured=true;txt='Both of you were defeated. Your Digimon is injured, and the run is over.';beep(180,.3,'sawtooth')}
+  save();
+  if(won&&!boss){C.sides=null;C.ph='walk';setMode('coop',[['ready','Ready','alt'],['leave','Leave','dark']]);coopMsg()}else netLobby();
+  openPanel(`<h2>${won?'You win!':'Defeated'}</h2><p>${esc(txt)}</p>`);
+}
+function drawCoop(t){
+  const z=ZONES[C?C.zone:0];bg(z.sky,z.g);const walking=C&&t<C.walkT,off=walking?(t/4)%40:0;
+  ctx.fillStyle='rgba(0,0,0,.12)';for(let x=-off;x<W;x+=40)ctx.fillRect(x,204,22,4);
+  if(NET?.friend)drawMon(NET.friend.f,walking?'walking':'idle',200,200,Math.min(100,BOX[NET.friend.st])*.9,flipFor(true),pet.t0);
+  drawMon(S.pet.folder,walking?'walking':'idle',115,200,Math.min(100,BOX[S.pet.stage]),flipFor(true),pet.t0);
+  ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.5)';ctx.lineWidth=3;
+  ctx.strokeText('You',115,216);ctx.fillText('You',115,216);ctx.strokeText('Friend',200,216);ctx.fillText('Friend',200,216);ctx.textAlign='left';
+  if(C)for(let i=0;i<10;i++){ctx.fillStyle=i<C.step?'#f39c12':'rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(52+i*24,20,i===9?8:6,0,7);ctx.fill()}
+}
+function drawCoopBattle(t){
+  const z=ZONES[C.zone],sd=C.sides;bg(z.sky,z.g);
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
+  drawFX(t,'back');
+  const ally=sd[otherSide()],me=sd[NET.side];
+  drawMon(ally.f,ally.anim,142,196,Math.min(95,BOX[ally.st])*.85,flipFor(true),ally.at,ally.anim!=='faint');
+  drawMon(me.f,me.anim,75,202,Math.min(95,BOX[me.st]),flipFor(true),me.at,me.anim!=='faint');
+  drawMon(sd.e.f,sd.e.anim,250,202,Math.min(110,BOX[sd.e.st])*(C.boss?1.15:1),flipFor(false),sd.e.at,sd.e.anim!=='faint');
+  drawFX(t,'front');ctx.restore();
+  const bar=(c,x,y,w,label,al)=>{ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,y,w,26);ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';ctx.textAlign=al;ctx.fillText(label+'  '+c.hp+'/'+c.max,al==='left'?x+5:x+w-5,y+11);
+    ctx.fillStyle='#444';ctx.fillRect(x+5,y+16,w-10,6);ctx.fillStyle=c.hp/c.max>.3?'#2ecc71':'#e74c3c';ctx.fillRect(x+5,y+16,(w-10)*c.hp/c.max,6);ctx.textAlign='left'};
+  bar(me,6,4,140,'You: '+nameOf(me.f),'left');bar(ally,6,33,140,'Friend: '+nameOf(ally.f),'left');bar(sd.e,174,4,140,(C.boss?'BOSS ':'')+nameOf(sd.e.f),'right');
+  if(C.ph==='choose'&&C.hint){const txt=C.hint==='stunned'?'Stunned!':HINT_TXT[C.hint];ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(250-w/2,40,w,20,8,'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,250,54);ctx.textAlign='left'}
+  if(C.ph==='choose'&&C.allyPick){const txt='Picked '+PN[C.allyPick];ctx.font='bold 10px system-ui';const w=ctx.measureText(txt).width+12;rrect(142-w/2,64,w,17,7,'#ffd34d');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,142,76);ctx.textAlign='left'}
+}
 // ---------- panels ----------
 function statusPanel(){
   const p=S.pet;if(!p||p.egg){toast('No Digimon yet');return}
@@ -657,7 +909,7 @@ function drawTrainSel(t){
     return{k,x,y:y+OY,w,h}});
 }
 function menuPanel(){
-  openPanel(`<h2>Menu</h2><p><b>Speed</b> (for testing)</p><div class="btns">${[1,10,60].map(s=>`<button class="${S.speed===s?'alt':''}" data-speed="${s}">${s}×</button>`).join('')}</div>
+  openPanel(`<h2>Menu</h2><div class="btns" style="margin-top:0"><button class="alt" data-p="friends">Friends: battle or adventure</button></div><p><b>Speed</b> (for testing)</p><div class="btns">${[1,10,60].map(s=>`<button class="${S.speed===s?'alt':''}" data-speed="${s}">${s}×</button>`).join('')}</div>
    <div class="btns"><button data-p="sound">Sound: ${S.sound?'On':'Off'}</button><button data-p="flip">Flip sprites</button></div>
    <p><b>Backup</b></p><textarea id="saveTxt" placeholder="Paste a save code here to load it"></textarea>
    <div class="btns"><button data-p="export">Show / copy save code</button><button data-p="import">Load save code</button></div>
@@ -667,7 +919,7 @@ function menuPanel(){
 // ---------- events ----------
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.a){if(MODE!=='home'&&d.a!=='menu'&&d.a!=='storage')return;beep(1200,.03);homeAction(d.a)}
+  if(d.a){if(MODE!=='home'&&d.a!=='menu'&&d.a!=='storage'&&!(MODE==='netlobby'&&['med','status','feed'].includes(d.a)))return;beep(1200,.03);homeAction(d.a)}
   else if(d.m)modeAction(d.m);
   else if(d.egg){S.pet=newPet(d.egg);closePanel();save();toast('The egg will hatch in about a minute')}
   else if(d.train)startTrain(d.train);
@@ -694,12 +946,18 @@ function homeAction(a){
 function modeAction(m){
   if(MODE==='train'&&m==='quit'){G=null;setMode('home');msg('');return}
   if(MODE==='trainsel'&&m==='back'){setMode('home');msg('');return}
-  if(MODE==='battle')return choose(m);
+  if(['netlobby','coop','cbattle'].includes(MODE))return netAction(m);
+  if(MODE==='battle')return B&&B.ctx==='pvp'?pvpAction(m):choose(m);
   if(MODE==='adv'){if(m==='next')advNext();if(m==='leave'&&!A.busy){setMode('home');msg('');save()}}
 }
 function panelAction(a){
   if(a==='close'){closePanel();return}
   if(a==='store'){const p=S.pet;S.storage.push({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString()});S.pet=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
+  if(a==='friends'){friendsPanel();return}
+  if(a.startsWith('cz_')){const z=+a.slice(3);closePanel();netSend({t:'mode',m:'adv',zone:z});coopStart(z);return}
+  if(a==='net_host'){netStart(true,newCode());return}
+  if(a==='net_join'){const c=($('joinCode')?.value||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(c.length!==4){toast('Type the 4-letter code');return}netStart(false,c);return}
+  if(a==='net_cancel'){netClose();closePanel();return}
   if(a==='tab_storage'){storagePanel();return}
   if(a==='tab_dex'){dexPanel();return}
   if(a==='sound'){S.sound=!S.sound;save();menuPanel();return}
@@ -731,6 +989,8 @@ function frame(){
     else if(MODE==='battle'&&B)drawBattle(t);
     else if(MODE==='adv')drawAdv(t);
     else if(MODE==='trainsel')drawTrainSel(t);
+    else if(MODE==='netlobby'||MODE==='coop')drawCoop(t);
+    else if(MODE==='cbattle')drawCoopBattle(t);
     else drawHome(t);
     ctx.restore();drawScreenUI(t);
   }
