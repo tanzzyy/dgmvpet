@@ -127,11 +127,13 @@ function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1){
   const img=a.frames[i],ref=getAnim(f,'idle').frames[0],b=ref?boundsOf(f,ref):null;
   ctx.save();ctx.globalAlpha=alpha;ctx.translate(cx,by);if(flip)ctx.scale(-1,1);
   if(b){// same scale and anchor for every animation: idle body fills the box, feet on the ground line
-    const cw=b.x1-b.x0,ch=b.y1-b.y0,s=Math.min(box/ch,box*1.5/cw);
+    const cw=b.x1-b.x0,ch=b.y1-b.y0,s=Math.min(box/ch,box*MAX_W/cw);
     ctx.drawImage(img,-(b.x0+cw/2)*s,-b.y1*s,img.width*s,img.height*s);
   }else{const s=Math.min(box/img.width,box/img.height),w=img.width*s,h=img.height*s;ctx.drawImage(img,-w/2,-h,w,h)}
   ctx.restore();
 }
+const MAX_W=1.15;// widest a Digimon may be, as a multiple of its height box
+function monHalfW(f,box){const ref=getAnim(f,'idle').frames[0],b=ref?boundsOf(f,ref):null;if(!b)return box/2;const cw=b.x1-b.x0,ch=b.y1-b.y0;return cw*Math.min(box/ch,box*MAX_W/cw)/2}
 // sprites are assumed to face left; "Flip sprites" in Menu swaps that
 const flipFor=faceRight=>S.facesRight?!faceRight:faceRight;
 
@@ -255,31 +257,34 @@ async function evolve(){
 
 // ---------- home scene ----------
 const BG=new Image();BG.src='bg.png';
+const GROUND=228;// home: feet line in scene pixels (on the front grass strip)
 const pet={x:160,dir:1,walk:false,until:0,t0:0,eat:0,food:'',flush:0,happy:0};
 function drawHome(t){
   const p=S.pet,sl=p&&!p.egg&&isSleep(),dark=sl&&!p.lights;
   if(!drawCover(BG)){ctx.fillStyle='#d9efd0';ctx.fillRect(0,-OY,W,SH);ctx.fillStyle='#bfe2b3';ctx.fillRect(0,170,W,SH)}
   if(sl){ctx.fillStyle=dark?'rgba(8,12,35,.78)':'rgba(30,40,90,.35)';ctx.fillRect(0,-OY,W,SH)}
   if(!p)return;
-  if(p.egg){drawEgg(LINES.find(l=>l.id===p.line),160,190,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
+  if(p.egg){drawEgg(LINES.find(l=>l.id===p.line),160,GROUND,1+Math.sin(t/160)*.06*(p.eggT>EGG_TIME-15?3:1));return}
   // movement
   if(!sl&&!p.sick&&!p.injured&&MODE==='home'){
     if(t>pet.until){pet.walk=Math.random()<.6;pet.until=t+rand(1500,3500);pet.t0=t;if(Math.random()<.4)pet.dir*=-1}
-    if(pet.walk){pet.x+=pet.dir*.5;if(pet.x<70||pet.x>250){pet.dir*=-1;pet.x=Math.max(70,Math.min(250,pet.x))}}
+    const hw=monHalfW(p.folder,BOX[p.stage])+8,lo=Math.max(40,hw),hi=Math.min(W-40,W-hw);
+    if(pet.walk){pet.x+=pet.dir*.5;if(pet.x<lo||pet.x>hi){pet.dir*=-1}}
+    pet.x=Math.max(lo,Math.min(hi,pet.x));
   }else pet.walk=false;
   const anim=pet.happy>t?'attack':pet.walk?'walking':'idle';
-  drawMon(p.folder,anim,pet.x,196,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
+  drawMon(p.folder,anim,pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
-  for(let i=0;i<p.poop;i++)poopAt(285-(i%4)*24,206-Math.floor(i/4)*22);
+  for(let i=0;i<p.poop;i++)poopAt(285-(i%4)*24,GROUND+8-Math.floor(i/4)*22);
   if(pet.flush>t){const k=1-(pet.flush-t)/900;ctx.fillStyle='rgba(120,180,255,.75)';ctx.fillRect(W*k-40,150,60,80)}
-  if(pet.eat>t){ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillStyle='#7a3b10';const sz=(pet.eat-t)/1200;ctx.globalAlpha=sz;ctx.fillText(pet.food,pet.x+pet.dir*44,150);ctx.globalAlpha=1}
+  if(pet.eat>t){ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.fillStyle='#7a3b10';const sz=(pet.eat-t)/1200;ctx.globalAlpha=sz;ctx.fillText(pet.food,pet.x+pet.dir*44,GROUND-50);ctx.globalAlpha=1}
   // status icons
   ctx.textAlign='left';ctx.font='bold 13px system-ui';
   let y=18;const tag=(txt,c)=>{ctx.fillStyle=c;const w=ctx.measureText(txt).width+12;ctx.fillRect(8,y-13,w,18);ctx.fillStyle='#fff';ctx.fillText(txt,14,y);y+=22};
   if(p.sick)tag('Sick','#8e44ad');
   if(p.injured)tag('Injured','#c0392b');
   if(p.final)tag('Final form · send to Storage','#d68910');
-  if(sl){ctx.fillStyle=dark?'#cfd8ff':'#3a4a8a';ctx.font='bold 18px system-ui';ctx.fillText('Z z z',pet.x+30,120+Math.sin(t/400)*4)}
+  if(sl){ctx.fillStyle=dark?'#cfd8ff':'#3a4a8a';ctx.font='bold 18px system-ui';ctx.fillText('Z z z',pet.x+30,GROUND-80+Math.sin(t/400)*4)}
   const attn=p.hunger===0||p.poop>=3||p.sick||p.injured||(sl&&p.lights)||p.final;
   if(attn&&Math.floor(t/400)%2){ctx.fillStyle='#e74c3c';ctx.beginPath();ctx.arc(300,20,12,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillText('!',300,26);ctx.textAlign='left'}
 }
