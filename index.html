@@ -132,12 +132,14 @@ const HOST={};// folder -> host that works for it
 const fpathB=(b,f,a,n)=>b+'baked/'+f+'/'+a+'/f_'+String(n).padStart(3,'0')+'.png';
 const fpath=(f,a,n)=>fpathB(HOST[f]||BASE,f,a,n);
 async function hostFor(f){if(HOST[f])return HOST[f];for(const b of[BASE,...BASES.filter(x=>x!==BASE)]){if(await loadImg(fpathB(b,f,'idle',0)))return HOST[f]=b}return HOST[f]=BASE}
+const MAX_FRAMES=160;
 function getAnim(f,a){
   const k=f+'/'+a;if(SPR[k])return SPR[k];
   const o=SPR[k]={frames:[],done:false};
   // frames load into a side list; the animation only becomes playable once every frame has arrived
-  (async()=>{const b=await hostFor(f),got=[];for(let n=0;n<64;n+=8){const imgs=await Promise.all([...Array(8)].map((_,i)=>loadImg(fpathB(b,f,a,n+i))));
-    let end=false;for(const i of imgs){if(!i){end=true;break}got.push(i)}if(!o.first&&got[0])o.first=got[0];if(end)break}o.frames=got;o.done=true})();
+  // some folders skip frame numbers (e.g. f_000, f_001, f_003…): skip the gaps and only stop after a whole batch is missing
+  (async()=>{const b=await hostFor(f),got=[];for(let n=0;n<MAX_FRAMES;n+=8){const imgs=await Promise.all([...Array(8)].map((_,i)=>loadImg(fpathB(b,f,a,n+i))));
+    for(const i of imgs)if(i)got.push(i);if(!o.first&&got[0])o.first=got[0];if(imgs.every(i=>!i))break}o.frames=got;o.done=true})();
   return o;
 }
 function idleRef(f){const a=getAnim(f,'idle');return a.frames[0]||a.first}
