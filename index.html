@@ -283,7 +283,7 @@ function drawHome(t){
     pet.x=Math.max(lo,Math.min(hi,pet.x));
   }else pet.walk=false;
   const anim=pet.happy>t?'attack':pet.walk?'walking':'idle',bob=feeding(t)&&t-pet.feedT<MEAT_FRAME_MS*3?-Math.abs(Math.sin((t-pet.feedT)/110))*4:0;
-  if(p.sick)drawMon(p.folder,'faint',pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),0,false,dark?.35:1,sickFrame(t));
+  if(p.sick||p.injured)drawMon(p.folder,'faint',pet.x,GROUND,BOX[p.stage],flipFor(pet.dir>0),0,false,dark?.35:1,sickFrame(t));
   else drawMon(p.folder,anim,pet.x,GROUND+bob,BOX[p.stage],flipFor(pet.dir>0),pet.t0,true,dark?.35:1);
   // poop
   for(let i=0;i<p.poop;i++){const x=292-(i%4)*28,b=GROUND+6-Math.floor(i/4)*24;if(!drawSheet(POOP,Math.floor((t+i*170)/250)%4,112,153,x,b,.22))poopAt(x,b)}
@@ -338,12 +338,12 @@ const TRAIN={
     // sandbag sheet: 8 frames of 142x188 (0 still, 1 squish, 2 impact, 3-5 swing, 6 return, 7 settle), ring at (66,4)
     const e=g.st==='hit'?t-g.hitT-g.imp:-1;
     const fr=e<0||e>=BAG_FRAME_MS*7?0:1+Math.floor(e/BAG_FRAME_MS);
-    if(BAG.complete&&BAG.naturalWidth){const s=.88;ctx.imageSmoothingEnabled=true;ctx.drawImage(BAG,fr*142,0,142,188,240-66*s,6-4*s,142*s,188*s);ctx.imageSmoothingEnabled=false}
+    if(BAG.complete&&BAG.naturalWidth){const s=.88;ctx.imageSmoothingEnabled=true;ctx.drawImage(BAG,fr*142,0,142,188,240-66*s,BAG_Y-4*s,142*s,188*s);ctx.imageSmoothingEnabled=false}
     else{ctx.fillStyle='#c0392b';ctx.fillRect(225,60,34,110)}
     const atk=g.st==='hit'&&t-g.hitT<g.atkLen;
-    drawMon(S.pet.folder,atk?'attack':'idle',120,192,BOX[S.pet.stage],flipFor(true),atk?g.hitT:G.t0,!atk);
-    ctx.fillStyle='#333';ctx.fillRect(30,214,260,16);ctx.fillStyle='#2ecc71';ctx.fillRect(30+260*g.zx,214,260*g.zw,16);
-    ctx.fillStyle='#fff';ctx.fillRect(30+260*g.pos-3,208,6,28);
+    drawMon(S.pet.folder,atk?'attack':'idle',120,DOJO_FLOOR,BOX[S.pet.stage],flipFor(true),atk?g.hitT:G.t0,!atk);
+    const bx=PBAR[0],by=PBAR[1],bw=PBAR[2];rrect(bx-3,by-3,bw+6,20,6,'rgba(10,14,24,.7)');ctx.fillStyle='#333';ctx.fillRect(bx,by,bw,14);ctx.fillStyle='#2ecc71';ctx.fillRect(bx+bw*g.zx,by,bw*g.zw,14);
+    ctx.fillStyle='#fff';ctx.fillRect(bx+bw*g.pos-3,by-5,6,24);
     hudText('Round '+Math.min(5,g.round+1)+'/5   Hits '+g.score);
     if(g.st==='miss')bigText('Miss','#555');else if(g.st==='hit'&&e>=0)bigText('HIT!','#c0392b')}},
  grd:{name:'Block',
@@ -401,6 +401,8 @@ const TRAIN={
     hudText('Round '+Math.min(3,g.round+1)+'/3 · '+(g.ph==='input'?'Your turn: repeat it':'Watch…'));
     if(g.resT>0)bigText(g.res,g.res==='Wrong'?'#c0392b':'#1e8449')}}
 };
+// dojo layout (scene pixels): Digimon feet on the wooden floor, bag hung from the beam, timing bar top-left clear of the bag
+const DOJO_FLOOR=236,BAG_Y=22,PBAR=[16,34,156];
 const IMPACT_AT=.55,BAG_FRAME_MS=80;// tweak: when in the attack the punch lands (0–1), and sandbag frame speed
 // Memory table (618x236) and its 4 buttons: sx = x in memkeys.png, ox/oy = position on the table, all in file pixels
 const MEMTABLE=new Image();MEMTABLE.src='memtable.png';const MEMKEYS=new Image();MEMKEYS.src='memkeys.png';
