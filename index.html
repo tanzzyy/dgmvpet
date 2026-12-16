@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Digi V-Pet</title>
 <meta name="theme-color" content="#1b2a4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{--ink:#23140c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
@@ -1145,8 +1149,44 @@ function menuPanel(){
    <div class="btns"><button data-p="sound">Sound: ${S.sound?'On':'Off'}</button></div>
    <p><b>Backup</b></p><textarea id="saveTxt" placeholder="Paste a save code here to load it"></textarea>
    <div class="btns"><button data-p="export">Show / copy save code</button><button data-p="import">Load save code</button></div>
+   <p><b>Play offline</b></p>${installBtn()}
+   <p style="font-size:14px">Sprites you have seen are saved for offline play. Download the rest once on Wi-Fi so every Digimon works offline.</p>
+   <p id="dlTxt" style="font-size:14px;font-weight:700">${dlText()}</p>
+   <div class="btns">${DL.on?'<button data-p="dl_stop" class="dark">Stop download</button>':'<button data-p="dl_all" class="alt">Download all sprites</button>'}</div>
    <div class="btns"><button data-p="reset" class="dark">Reset game</button></div>`);
+  storageNote();
 }
+// ---------- offline: install + sprite download ----------
+let INSTALL=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();INSTALL=e});
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+function installBtn(){if(standalone())return '<p style="font-size:14px">Installed as an app ✓</p>';
+  return INSTALL?'<div class="btns"><button data-p="install" class="alt">Install app</button></div>':'<p style="font-size:14px">To install: open this page in Chrome, tap ⋮ then <b>Add to Home screen</b> (Safari: Share, then Add to Home Screen).</p>'}
+const DL={on:false,done:0,total:0,files:0,err:''};
+const DL_KEY='dvpet_dl_v1';
+function dlDone(){try{return new Set(JSON.parse(localStorage.getItem(DL_KEY)||'[]'))}catch(e){return new Set()}}
+function dlText(){if(!DB)return'';const all=Object.keys(DB).length,d=DL.on?DL.done:dlDone().size;
+  return DL.on?`Downloading… ${d}/${DL.total} Digimon (${DL.files} images)`:d>=all?'All sprites downloaded ✓':d?`${d}/${all} Digimon downloaded. Tap to continue.`:''}
+async function storageNote(){try{const e=await navigator.storage.estimate(),el=$('dlTxt');if(el&&!DL.on&&e.usage)el.textContent=(dlText()?dlText()+' · ':'')+'Using '+Math.round(e.usage/1048576)+' MB'}catch(e){}}
+function dlShow(){const el=$('dlTxt');if(el)el.textContent=dlText()}
+async function dlAll(){
+  if(DL.on||!DB)return;if(!('caches' in window)||!navigator.serviceWorker?.controller){toast('Open the game from your GitHub Pages link (and reload once) to enable offline saving.');return}
+  try{await navigator.storage?.persist?.()}catch(e){}
+  const done=dlDone(),todo=Object.keys(DB).filter(f=>!done.has(f));
+  Object.assign(DL,{on:true,done:done.size,total:Object.keys(DB).length,files:0,err:''});menuIfOpen();
+  const ok=async u=>{try{const r=await fetch(u,{mode:'cors'});if(r.ok){DL.files++;return true}}catch(e){}return false};
+  let fails=0;
+  const one=async f=>{
+    if(!(await hasSprite(f))){done.add(f);return}const b=await hostFor(f);
+    for(const a of['idle','attack','walking','faint']){let miss=0;
+      for(let n=0;n<MAX_FRAMES&&miss<3&&DL.on;n+=8){const r=await Promise.all([...Array(8)].map((_,i)=>ok(fpathB(b,f,a,n+i))));for(const x of r)x?miss=0:miss++}}
+    if(DL.on)done.add(f);
+  };
+  const q=todo.slice(),work=async()=>{while(DL.on&&q.length){const f=q.shift();await one(f);DL.done=done.size;try{localStorage.setItem(DL_KEY,JSON.stringify([...done]))}catch(e){}dlShow()}};
+  await Promise.all([work(),work(),work()]);
+  const all=DL.on&&done.size>=DL.total;DL.on=false;menuIfOpen();
+  if(all){jingle([523,659,784,1046]);toast('All sprites saved. The game now works offline.')}
+}
+function menuIfOpen(){if($('dlTxt'))menuPanel()}
 
 // ---------- events ----------
 document.addEventListener('click',e=>{
@@ -1207,6 +1247,9 @@ function panelAction(a){
   if(a.startsWith('swap_')){swapIn(+a.slice(5));return}
   if(a==='tab_dex'){dexPanel();return}
   if(a==='sound'){S.sound=!S.sound;save();menuPanel();return}
+  if(a==='dl_all'){if(!navigator.onLine){toast('Connect to the internet to download');return}dlAll();return}
+  if(a==='dl_stop'){DL.on=false;menuPanel();return}
+  if(a==='install'){if(INSTALL){INSTALL.prompt();INSTALL.userChoice.finally(()=>{INSTALL=null;menuIfOpen()})}return}
   if(a==='export'){const c=btoa(unescape(encodeURIComponent(JSON.stringify(S))));$('saveTxt').value=c;try{navigator.clipboard.writeText(c).then(()=>toast('Save code copied'),()=>{})}catch(e){}return}
   if(a==='import'){try{const s=JSON.parse(decodeURIComponent(escape(atob($('saveTxt').value.trim()))));if(s.v!==1)throw 0;S=s;save();closePanel();setMode('home');toast('Save loaded');if(!S.pet)eggPanel()}catch(e){toast('That save code did not work')}return}
   if(a==='reset'){$('card').querySelector('.btns:last-of-type').outerHTML='<p><b>Erase everything, including Storage?</b></p><div class="btns"><button data-p="reset2" class="dark">Yes, erase</button><button data-p="close">Cancel</button></div>';return}
@@ -1265,6 +1308,7 @@ async function boot(){
   save();
 }
 boot();
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>
