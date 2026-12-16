@@ -38,7 +38,7 @@ button:disabled{opacity:.45}button.alt{background:#ffd34d}button.dark{background
 textarea{width:100%;min-height:90px;font:13px monospace;border-radius:10px;border:1px solid #ccc;padding:8px}
 #toast{position:fixed;left:50%;top:68%;pointer-events:none;transform:translateX(-50%);background:#fff;padding:10px 16px;border-radius:14px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35);display:none;z-index:9;max-width:90vw;text-align:center}
 .egg{width:84px;height:104px;margin:4px auto}
-.eggart{width:71px;height:92px;margin:6px auto;background:url(eggs.png) no-repeat;background-size:568px 92px;image-rendering:pixelated}
+.eggart{width:71px;height:92px;margin:6px auto;background:url(eggs.png) no-repeat;background-size:1349px 92px;image-rendering:pixelated}
 .dex{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}.dex button.tile{font:inherit;min-height:0;box-shadow:none;border-radius:16px;cursor:pointer;color:inherit}
 .tile canvas.thumb{display:block;width:72px;height:72px;margin:0 auto;image-rendering:pixelated}.dex .tile canvas.thumb{width:64px;height:64px}.tile.unk canvas{opacity:.45}.tile.unk{color:#999}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -92,10 +92,11 @@ function lineProfile(f){if(PROF[f])return PROF[f];const a={Virus:0,Vaccine:0,Dat
 // eggs.png: 8 egg designs of 89x115 — 0 blue spots (Sea), 1 yellow/purple stripes (Desert), 2 white triangles (Sky), 3 pink rings (Free),
 // 4 lavender stars (Data), 5 orange hearts (Vaccine), 6 mint spots (Forest), 7 cream/gold stripes (Volcano)
 const EGGS=new Image();EGGS.src='eggs.png';
-const ZONE_EGG=[6,1,7,0,2],ATTR_EGG={Free:3,Data:4,Vaccine:5};
+// eggs.png: 19 designs of 89x115. Each trait has a few designs; a line always gets the same one.
+const ZONE_EGG=[[6,10,17],[1,8,15,18],[7,14,16],[0,9,12],[2,11]],ATTR_EGG={Free:[3],Data:[4],Vaccine:[5,13]};
 function eggDesign(f){const p=lineProfile(f),z=p.z.indexOf(Math.max(...p.z)),at=ATTRS.slice().sort((x,y)=>p.a[y]-p.a[x])[0];
-  return at in ATTR_EGG&&p.a[at]>=p.z[z]?ATTR_EGG[at]:ZONE_EGG[z]}
-const eggTint=f=>((hashOf(f)%7)-3)*9;// small hue shift so lines sharing a design still look a little different
+  const g=at in ATTR_EGG&&p.a[at]>=p.z[z]?ATTR_EGG[at]:ZONE_EGG[z];return g[hashOf(f)%g.length]}
+const eggTint=f=>((hashOf(f)%5)-2)*5;// small hue shift so lines sharing a design still look a little different
 function eggLook(f){const h=hashOf(f),hue=h%360;return{c1:`hsl(${hue},60%,93%)`,c2:`hsl(${(hue+150+(h>>9)%60)%360},65%,48%)`,spots:[[-12,-60,8],[10,-40,10],[-8,-22,7],[14,-70,5],[0,-50,4]].map(([x,y,r],i)=>[x+((h>>(i*3))%7)-3,y+((h>>(i*4))%7)-3,r])}}
 const HINT_ATTR={Virus:'It twitches restlessly, eager for a fight.',Vaccine:'It feels calm and steady in your hands.',Data:'It ticks softly, like a tiny clock.',Free:'It wobbles about playfully.'};
 const HINT_ZONE=['It smells of fresh leaves','It is warm and dry, like desert sand','It is hot to the touch','It smells faintly of the sea','It feels light as a feather'];
@@ -145,9 +146,29 @@ let DB=null,BASE=BASES[0];
 const nameOf=f=>en(DB?.[f]?.name)||f;
 const stageIdx=f=>STAGES.indexOf(en(DB?.[f]?.stage));
 const attrOf=f=>en(DB?.[f]?.attribute);
+// [mode] links that count as normal evolutions
+const MODE_LINKS={imperialdramon_dragonmode:'imperialdramon_fightermode'};
 function nextCands(f,stage){
-  const e=DB?.[f];return (e?.evolves_to||[]).filter(t=>typeof t==='string'&&!t.includes('[')&&DB[t]&&stageIdx(t)>stage);
+  const e=DB?.[f];return (e?.evolves_to||[]).map(t=>typeof t==='string'&&MODE_LINKS[f]&&t===MODE_LINKS[f]+'[mode]'?MODE_LINKS[f]:t)
+    .filter(t=>typeof t==='string'&&!t.includes('[')&&DB[t]&&stageIdx(t)>stage);
 }
+// ---------- DNA evolution ----------
+// evolves_to entries like "paildramon(+stingmon)": result plus the partner(s) needed.
+const DNA_ALIAS={ankiromon:'ankylomon'};// data typo: Angemon lists "ankiromon"
+const DNA_PREF={exveemon:'paildramon',stingmon:'dinobeemon'};// same pair, result decided by the Digimon on the main screen (host's in friend DNA)
+function dnaOf(f){
+  const out=[];for(const t of DB?.[f]?.evolves_to||[]){if(typeof t!=='string')continue;const m=t.match(/^([^(\[]+)\(\+([^)]+)\)$/);if(!m||!DB[m[1]])continue;
+    const partners=m[2].split('+').map(x=>DNA_ALIAS[x]||x);if(partners.every(x=>DB[x]))out.push({to:m[1],partners})}
+  return out;
+}
+const isDnaPartner=f=>dnaOf(f).length>0;
+function prefDna(f,opts){return opts.find(o=>o.to===DNA_PREF[f])||opts[0]||null}
+// solo: every partner must be in Storage
+function soloDna(p){if(!p||p.egg)return null;const have=new Set((S.storage||[]).map(x=>x.folder));return prefDna(p.folder,dnaOf(p.folder).filter(o=>o.partners.every(x=>have.has(x))))}
+// friend: a 2-Digimon pair; host's Digimon decides which result when a pair has two
+function friendDna(mine,theirs,iAmHost){const opts=dnaOf(mine).filter(o=>o.partners.length===1&&o.partners[0]===theirs);return prefDna(iAmHost?mine:theirs,opts)}
+// which Digimon can DNA into f, for the Digidex
+function dnaSources(f){const seen=new Set(),out=[];for(const x of Object.keys(DB||{}))for(const o of dnaOf(x))if(o.to===f){const k=[x,...o.partners].sort().join('+');if(!seen.has(k)){seen.add(k);out.push([x,...o.partners].sort())}}return out}
 
 // ---------- sprites ----------
 const SPR={},HAS={};
@@ -234,7 +255,7 @@ function tick(dt,off){
   }else if(p.lights){p.lightT+=dt;if(p.lightT>=900&&!p.lightMiss){p.lightMiss=true;mistake(off)}}
   p.wasSleep=sl;
   if(p.sick){p.sickT+=dt;if(p.sickT>=1800){p.sickT=0;mistake(off)}}
-  if(!p.final&&canEvolveNow(p)&&MODE==='home'&&!off)evolve();
+  if(MODE==='home'&&!off&&(p.dnaPending||canEvolveNow(p)&&(!p.final||soloDna(p))))evolve();
 }
 function advance(dtReal){
   const off=dtReal>120;if(off)offlineMiss=0;
@@ -319,8 +340,11 @@ function meets(p,t){const r=reqOf(t);return eff(p,r.key)>=r.need&&p.battles>=r.b
 function canEvolveNow(p){return p.stageT>=STAGE_DUR[p.stage]&&(p.lv||1)>=LEVEL_REQ[p.stage]}
 async function evolve(){
   const p=S.pet;p.evolving=true;
-  const next=p.stage+1;let target=null;
-  if(p.stage===0){const OLD2={botamon:'koromon',yukimibotamon:'nyaromon',jyarimon:'gigimon'};const pref=OLD_LINES[p.line]?OLD2[eggFolder(p.line)]:null;
+  const next=p.stage+1;let target=null,used=null,dna=false;
+  if(p.dnaPending){const t=p.dnaPending;delete p.dnaPending;if(await hasSprite(t)){target=t;dna=true}}
+  else if(canEvolveNow(p)){const d=soloDna(p);if(d&&await hasSprite(d.to)){target=d.to;used=d.partners;dna=true}}
+  if(!target&&p.final){p.evolving=false;return}
+  if(!target&&p.stage===0){const OLD2={botamon:'koromon',yukimibotamon:'nyaromon',jyarimon:'gigimon'};const pref=OLD_LINES[p.line]?OLD2[eggFolder(p.line)]:null;
     for(const t of[pref,...nextCands(p.folder,0).sort()].filter(Boolean))if(await hasSprite(t)){target=t;break}}
   if(!target){
     const c=[];for(const t of nextCands(p.folder,p.stage))if(await hasSprite(t))c.push(t);
@@ -328,13 +352,14 @@ async function evolve(){
   }
   if(!target){p.final=true;p.evolving=false;toast(nameOf(p.folder)+' reached its final form!');save();return}
   getAnim(target,'idle');
-  evo={from:p.folder,to:target,t0:now()};MODE='evo';msg('Digivolving…');
+  evo={from:p.folder,to:target,t0:now()};MODE='evo';msg(dna?'DNA Digivolving…':'Digivolving…');
   jingle([392,523,659,784,1046,1318],140);
   setTimeout(()=>{
+    if(used)for(const f of used){const i=S.storage.findIndex(x=>x.folder===f);if(i>=0)S.storage.splice(i,1)}
     p.folder=target;addDex(target);preloadMon(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
     p.evolving=false;evo=null;MODE='home';msg('');
-    if(!nextCands(target,p.stage).length)p.final=true;
-    toast('Digivolved into '+nameOf(target)+'!'+(p.final?' Final form!':''));save();
+    p.final=!nextCands(target,p.stage).length;
+    toast((dna?'DNA Digivolved into ':'Digivolved into ')+nameOf(target)+'!'+(used?' ('+used.map(nameOf).join(', ')+' joined from Storage)':'')+(p.final?' Final form!':''));save();
   },3200);
 }
 
@@ -475,16 +500,16 @@ const TRAIN={
     if(g.resT>0)bigText(g.res,g.res==='Hit!'?'#c0392b':'#1e8449')}},
  spd:{name:'Jump Rope',
   // rope.png: 12 frames of 300x250; frames 11→0 pass the floor; 1-8 rise behind and over the Digimon (drawn behind), 9-11 come down in front
-  init(){return{phase:.45,period:1.25,y:0,vy:0,jumps:0,over:false,res:'',resT:0}},
+  init(){return{phase:.45,period:1.4,y:0,vy:0,jumps:0,over:false,res:'',resT:0}},
   update(g,dt){g.resT-=dt;if(g.over)return;
-    g.vy+=1000*dt;g.y=Math.min(0,g.y+g.vy*dt);if(g.y===0)g.vy=0;
+    g.vy+=860*dt;g.y=Math.min(0,g.y+g.vy*dt);if(g.y===0)g.vy=0;
     g.phase+=dt/g.period;
     if(g.phase>=1){g.phase-=1;
       if(-g.y<ROPE_CLEAR){g.over=true;g.res='Tripped!';g.resT=1;beep(150,.25,'sawtooth');
-        setTimeout(()=>endTrain(g.jumps>=20?'Perfect':g.jumps>=10?'Good':g.jumps>=4?'OK':null),900);return}
-      g.jumps++;g.period=Math.max(ROPE_MIN,g.period*.96);beep(880,.04);
-      if(g.jumps>=25){g.over=true;g.res='Perfect run!';g.resT=1;setTimeout(()=>endTrain('Perfect'),900)}}},
-  tap(g){if(!g.over&&g.y===0){g.vy=-330;beep(660,.05)}},
+        setTimeout(()=>endTrain(g.jumps>=12?'Perfect':g.jumps>=6?'Good':g.jumps>=3?'OK':null),900);return}
+      g.jumps++;g.period=Math.max(ROPE_MIN,g.period*.98);beep(880,.04);
+      if(g.jumps>=15){g.over=true;g.res='Perfect run!';g.resT=1;setTimeout(()=>endTrain('Perfect'),900)}}},
+  tap(g){if(!g.over&&g.y===0){g.vy=-320;beep(660,.05)}},
   draw(g,t){if(!drawCover(DOJO))bg('#dbe6f7','#9fb3d6');
     const fr=Math.floor(g.phase*12)%12,s0=ROPE_S,x0=160-150*s0,y0=DOJO_FLOOR-220*s0,behind=fr>=1&&fr<=8;
     const rope=()=>{if(ROPE.complete&&ROPE.naturalWidth){ctx.imageSmoothingEnabled=true;ctx.drawImage(ROPE,fr*300,0,300,250,x0,y0,300*s0,250*s0);ctx.imageSmoothingEnabled=false}};
@@ -530,7 +555,7 @@ const MEM_S=256/618,MEM_X=(W-256)/2,MEM_Y=MEM_FLOOR-236*MEM_S;// table legs on t
 const MEM_KEYS=[{c:'#e74c3c',sx:0,ox:70,oy:15,w:115,h:73},{c:'#f1c40f',sx:115,ox:432,oy:15,w:115,h:73},{c:'#3498db',sx:231,ox:41,oy:93,w:127,h:79},{c:'#2ecc71',sx:358,ox:449,oy:93,w:127,h:79}];
 const memKeyRect=k=>({x:MEM_X+k.ox*MEM_S,y:MEM_Y+k.oy*MEM_S,w:k.w*MEM_S,h:k.h*MEM_S});
 const TURRET=new Image();TURRET.src='turret.png';const TUR_W=84;
-const ROPE=new Image();ROPE.src='rope.png';const ROPE_S=1.05,ROPE_CLEAR=12,ROPE_MIN=.55;// rope size, how high you must be when it passes, fastest swing (s)
+const ROPE=new Image();ROPE.src='rope.png';const ROPE_S=1.05,ROPE_CLEAR=6,ROPE_MIN=.9;// rope size, how high you must be when it passes, fastest swing (s)
 const DOJO=new Image();DOJO.src='dojo.png';const BAG=new Image();BAG.src='sandbag.png';
 function drawCover(img){if(!(img.complete&&img.naturalWidth))return false;const s=Math.max(W/img.naturalWidth,SH/img.naturalHeight),w=img.naturalWidth*s,h=img.naturalHeight*s;ctx.imageSmoothingEnabled=true;ctx.drawImage(img,(W-w)/2,-OY+(SH-h)/2,w,h);ctx.imageSmoothingEnabled=false;return true}
 // terrain art (bg.png) for battles and adventure: scaled to fill the screen, shifted so its front grass strip sits under the given feet line
@@ -716,7 +741,7 @@ const PEER_LIB='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',RO
 let NET=null;
 function loadPeer(){return window.Peer?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=PEER_LIB;sc.onload=res;sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
 const newCode=()=>[...Array(4)].map(()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
-function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,...effStats(p),bond:p.bond}}
+function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,...effStats(p),bond:p.bond,ok:canEvolveNow(p)}}
 function netSend(m){try{NET?.conn?.open&&NET.conn.send(m)}catch(e){}}
 function netClose(){if(!NET)return;const n=NET;NET=null;try{n.conn?.close()}catch(e){}try{n.peer?.destroy()}catch(e){}}
 function netLost(why){if(!NET&&!(B&&B.ctx==='pvp')&&!C)return;netClose();if((B&&B.ctx==='pvp')||C||['netlobby','coop','cbattle'].includes(MODE)){B=null;C=null;setMode('home');msg('')}closePanel();toast(why||'Connection lost')}
@@ -799,7 +824,7 @@ function pvpBegin(){B.ph='choose';NET.picks={};NET.myPick=null;setMode('battle',
 function onNet(m){
   if(!NET||!m)return;const other=NET.side==='h'?'g':'h';
   if(m.t==='hello'){NET.friend=m.mon;if(!NET.helloSent){NET.helloSent=true;netSend({t:'hello',mon:myMon()})}closePanel();G=null;jingle([523,784]);if(NET.host){const w=NET.want||{mode:'battle'};netSend({t:'mode',m:w.mode==='adv'?'adv':'battle',zone:w.zone||0});if(w.mode==='adv')coopStart(w.zone||0);else pvpLobby()}else netLobby()}
-  else if(m.t==='ready'){NET.ready[other]=true;if(NET.host)pvpCheckStart();else if(B?.ph==='lobby')msg('Your friend is ready.')}
+  else if(m.t==='ready'){NET.ready[other]=true;if(m.mon)NET.friend=m.mon;if(NET.host)pvpCheckStart();else if(B?.ph==='lobby')msg('Your friend is ready.')}
   else if(m.t==='start'){pvpBegin()}
   else if(m.t==='locked'){if(B?.ph==='choose')msg(NET.myPick?'Both locked in…':'Your friend has chosen. Your move!')}
   else if(m.t==='pick'){if(NET.host){NET.picks.g=m.pk;pvpTryResolve()}}
@@ -817,7 +842,7 @@ function pvpCheckStart(){if(NET.ready.h&&NET.ready.g){netSend({t:'start'});pvpBe
 function pvpAction(a){
   if(a==='leave'){netSend({t:'leave'});netClose();B=null;setMode('home');msg('');return}
   if(a==='back'){if(B.ph!=='lobby')return;netSend({t:'tolobby'});netLobby();return}
-  if(a==='ready'){if(B.ph!=='lobby'||NET.ready[NET.side])return;NET.ready[NET.side]=true;netSend({t:'ready'});msg('Waiting for your friend to tap Ready…');if(NET.host)pvpCheckStart();return}
+  if(a==='ready'){if(B.ph!=='lobby'||NET.ready[NET.side])return;NET.ready[NET.side]=true;netSend({t:'ready',mon:myMon()});msg('Waiting for your friend to tap Ready…');if(NET.host)pvpCheckStart();return}
   if(B.ph!=='choose'||NET.myPick)return;
   NET.myPick=a;msg('You chose '+PN[a]+'. Waiting for your friend…');netSend({t:'locked'});
   if(NET.host){NET.picks.h=a;pvpTryResolve()}else netSend({t:'pick',pk:a});
@@ -831,11 +856,17 @@ function pvpApply(r){
   if(!B||B.ctx!=='pvp')return;const mine=NET.side==='h'?r.ph:r.pg,theirs=NET.side==='h'?r.pg:r.ph;
   playTurn(r.w===NET.side,r.wp,r.d,r.note,mine,theirs,pvpEnd);
 }
+// friend DNA: both Digimon have reached level and time, and finished one battle together → evolve back home
+function friendDnaNote(){
+  const p=S.pet,fr=NET?.friend;if(!p||!fr||p.dnaPending)return'';const d=friendDna(p.folder,fr.f,!!NET.host);if(!d)return'';
+  if(!(canEvolveNow(p)&&fr.ok))return' DNA partners! Both need their level and stage time to DNA Digivolve.';
+  p.dnaPending=d.to;return' DNA link with '+nameOf(fr.f)+'! '+nameOf(p.folder)+' will DNA Digivolve into '+nameOf(d.to)+' back home.';
+}
 function pvpEnd(won){
   const p=S.pet;p.battles++;let txt;
   if(won){p.wins++;p.bond=Math.min(100,p.bond+1);txt='Victory!'+addExp(Math.round(winExp(NET?.friend?.st??p.stage,0,false)*.8));jingle([523,659,784,1046])}
   else{txt='Good fight! Friendly battles never injure your Digimon.'+addExp(Math.round(winExp(NET?.friend?.st??p.stage,0,false)*.3));beep(200,.2,'sawtooth')}
-  save();
+  txt+=friendDnaNote();save();
   if(NET){pvpLobby();msg('Rematch? Tap Ready, or Leave.')}
   openPanel(`<h2>${won?'You win!':'You lost'}</h2><p>${esc(txt)}</p>`);
 }
@@ -956,7 +987,7 @@ function coopBattleEnd(won){
     else txt='Victory!'+addExp(winExp(C.sides.e.st,zone,false))+intelNote(ef);
     jingle([523,659,784,1046])}
   else{p.injured=true;txt='Both of you were defeated. Your Digimon is injured, and the run is over.';beep(180,.3,'sawtooth')}
-  save();
+  txt+=friendDnaNote();save();
   if(won&&!boss){C.sides=null;C.ph='walk';setMode('coop',[['ready','Ready','alt'],['leave','Leave','dark']]);coopMsg()}else{netClose();B=null;C=null;setMode('home');msg('')}
   openPanel(`<h2>${won?'You win!':'Defeated'}</h2><p>${esc(txt)}</p>`);
 }
@@ -985,6 +1016,12 @@ function drawCoopBattle(t){
   if(C.ph==='choose'&&C.allyPick){const txt='Picked '+PN[C.allyPick];ctx.font='bold 10px system-ui';const w=ctx.measureText(txt).width+12;rrect(142-w/2,64,w,17,7,'#ffd34d');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,142,76);ctx.textAlign='left'}
 }
 // ---------- panels ----------
+function dnaRow(p){
+  const opts=dnaOf(p.folder);if(!opts.length)return'';const have=new Set(S.storage.map(x=>x.folder));
+  const line=o=>{const miss=o.partners.filter(x=>!have.has(x));return '<b>'+esc(nameOf(o.to))+'</b> with '+o.partners.map(x=>esc(nameOf(x))+(have.has(x)?' ✓':'')).join(' + ')+(miss.length?'':' · <i>ready when level and time are reached</i>')};
+  const pend=p.dnaPending?`<br><b>DNA link made: becomes ${esc(nameOf(p.dnaPending))} at home.</b>`:'';
+  return `<div style="padding:8px 10px;border-radius:12px;margin:6px 0;background:#eef3fb;font-size:14px"><b>DNA Digivolve</b><br>${opts.map(line).join('<br>')}${pend}<div style="opacity:.65;margin-top:3px">Solo: partner in Storage (used up). With a friend: both ready, finish one battle together.</div></div>`;
+}
 function statusPanel(){
   const p=S.pet;if(!p||p.egg){toast('No Digimon yet');return}
   const e=DB[p.folder]||{},c=CAPS[p.stage];
@@ -995,8 +1032,8 @@ function statusPanel(){
    <b>Hunger</b><span>${hearts(p.hunger)}</span><b>Weight</b><span>${p.weight} g</span><b>Age</b><span>${days} days</span>
    <b>Care mistakes</b><span>${p.mistakes} (this stage)</span><b>Battles</b><span>${p.wins}/${p.battles} won (this stage)</span>
    <b>Level</b><span>Lv ${p.lv||1} · ${p.exp||0}/${expNeed(p.lv||1)} EXP</span><b>Next</b><span>${p.final?'Final form':(p.stageT>=STAGE_DUR[p.stage]?'Time reached':'Time: '+fmt(STAGE_DUR[p.stage]-p.stageT)+' left')+(LEVEL_REQ[p.stage]?' · Level '+(p.lv||1)+'/'+LEVEL_REQ[p.stage]:'')}</span></div>
-   ${bars}<p style="font-size:14px;opacity:.8">${esc(en(e.description))}</p>
-   ${p.final?'<div class="btns"><button class="alt" data-p="store">Send to Storage &amp; get a new egg</button></div>':''}`);
+   ${dnaRow(p)}${bars}<p style="font-size:14px;opacity:.8">${esc(en(e.description))}</p>
+   ${p.final?'<div class="btns"><button class="alt" data-p="store">Send to Storage &amp; get a new egg</button></div>':isDnaPartner(p.folder)?'<div class="btns"><button class="alt" data-p="storeask">Store as DNA partner &amp; get a new egg</button></div>':''}`);
 }
 function fmt(s){s=Math.max(0,s/S.speed);if(s<90)return Math.ceil(s)+'s';if(s<5400)return Math.round(s/60)+' min';if(s<172800)return (s/3600).toFixed(1)+' h';return (s/86400).toFixed(1)+' days'}
 // draws each Digimon's first idle frame trimmed to its visible pixels, scaled to fill the thumbnail; loads only when scrolled into view
@@ -1015,9 +1052,26 @@ async function drawThumb(c){
   if(c.dataset.sil==='1'){x.globalCompositeOperation='source-in';x.fillStyle='#3a3a44';x.fillRect(0,0,N,N)}
 }
 function tabs(on){return `<div class="btns" style="margin:0 0 6px">${[['storage','Storage'],['dex','Digidex']].map(([k,n])=>`<button data-p="tab_${k}" class="${on===k?'alt':''}">${n}</button>`).join('')}</div>`}
+// Storage keeps the whole Digimon (snapshot of S.pet), so it can be swapped back with its progress.
+const storeEntry=p=>({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString(),pet:JSON.parse(JSON.stringify(p))});
+function canSwap(){const p=S.pet;return !!(p&&!p.egg&&!p.evolving&&MODE==='home'&&!G&&!B&&!C)}
+function fromStorage(e){
+  if(e.pet){const p=JSON.parse(JSON.stringify(e.pet));p.evolving=false;return p}
+  // stored before full saves existed: rebuild at the minimum level for its stage
+  const st=Math.max(0,STAGES.indexOf(e.stage)>=0?STAGES.indexOf(e.stage):stageIdx(e.folder)),p=newPet(e.folder);
+  Object.assign(p,{egg:false,folder:e.folder,stage:st,lv:Math.max(1,LEVEL_REQ[Math.max(0,st-1)]||1),hunger:4,...(e.stats||{})});return p;
+}
+function swapIn(i){
+  if(!canSwap()){toast(S.pet?.egg?'Hatch your egg first':'Swap from the home screen');return}
+  const e=S.storage[i];if(!e)return;const out=S.pet,inn=fromStorage(e);
+  inn.final=!nextCands(inn.folder,inn.stage).length;
+  S.storage[i]=storeEntry(out);S.pet=inn;addDex(inn.folder);preloadMon(inn.folder);pet.t0=now();pet.x=160;
+  save();closePanel();jingle([523,784,659,1046]);toast(nameOf(inn.folder)+' is back! '+nameOf(out.folder)+' went to Storage.');
+}
 function storagePanel(){
-  const t=S.storage.length?S.storage.map(s=>`<div class="tile"><canvas class="thumb" data-f="${esc(s.folder)}" data-sil="0"></canvas><div><b>${esc(nameOf(s.folder))}</b></div><div style="opacity:.6">${esc(s.stage)} · ${esc(s.date)}</div></div>`).join(''):'<p>No Digimon in storage yet. Raise one to its final form, then send it here from Status.</p>';
-  openPanel(tabs('storage')+`<h2>Storage</h2><div class="grid">${t}</div>`);fillThumbs();
+  const can=canSwap(),t=S.storage.length?S.storage.map((s,i)=>`<div class="tile"><canvas class="thumb" data-f="${esc(s.folder)}" data-sil="0"></canvas><div><b>${esc(nameOf(s.folder))}</b></div><div style="opacity:.6">${esc(s.stage)}${s.pet?' · Lv '+(s.pet.lv||1):''} · ${esc(s.date)}</div>${can?`<div class="btns" style="margin:6px 0 0"><button data-p="swap_${i}" style="padding:6px 10px;font-size:13px">Swap in</button></div>`:''}</div>`).join(''):'<p>No Digimon in storage yet. Raise one to its final form, or store a DNA partner, from Status.</p>';
+  const note=can?'Swap a Digimon onto the main screen. Yours takes its place here. Time stops while in Storage.':S.pet?.egg?'Hatch your egg before swapping.':'Come back to the home screen to swap.';
+  openPanel(tabs('storage')+`<h2>Storage</h2><p style="font-size:14px">${note}</p><div class="grid">${t}</div>`);fillThumbs();
 }
 // Digidex: every Digimon in the data, grouped by stage; ones you have raised show in colour, the rest as silhouettes
 function dexPanel(){
@@ -1031,15 +1085,21 @@ function dexPanel(){
 }
 function intelPanel(f){
   const n=S.kills?.[f]||0,raised=!!S.dex?.[f],known=raised||n>0,st=stageIdx(f),r=reqOf(f);
-  const from=(DB[f].evolves_from||[]).filter(x=>typeof x==='string'&&!x.includes('[')&&DB[x]);
-  const fbFor=from.filter(x=>fallbackOf(x,nextCands(x,stageIdx(x)))===f);
   const row=(ok,label,body)=>`<div style="padding:8px 10px;border-radius:12px;margin:6px 0;background:${ok?'#eef8e8':'#f3f0ec'}"><b>${label}</b><div style="font-size:14px;margin-top:2px">${ok?body:'<span style="opacity:.55">Locked</span>'}</div></div>`;
+  const from=Object.keys(DB).filter(x=>nextCands(x,stageIdx(x)).includes(f)),dsrc=dnaSources(f);
+  if(dsrc.length&&!from.length){const pairs=dsrc.map(g=>g.map(nameOf).map(esc).join(' + ')).join(' or ');
+    openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
+     <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>`+
+     row(n>=1||raised,'DNA Digivolve from (1 defeat)',pairs)+
+     row(n>=5||raised,'Key stat (5 defeats)','None. DNA needs no stats.')+
+     row(n>=10||raised,'Full requirements (10 defeats or raised)',`Raise one partner to its level and stage time${LEVEL_REQ[Math.max(0,st-1)]?' (Lv '+LEVEL_REQ[st-1]+')':''} with the other partner(s) in Storage. Or both friends bring a partner that is ready and finish one battle or co-op battle together.`));return}
+  const fbFor=from.filter(x=>fallbackOf(x,nextCands(x,stageIdx(x)))===f);
   const stat=STATN[r.key]+' '+r.need+' or more';
   const full=`${stat} · ${r.battles}+ battles in that stage · ${r.mistakes} care mistakes or fewer`+(LEVEL_REQ[Math.max(0,st-1)]?` · Lv ${LEVEL_REQ[st-1]}`:'')+(fbFor.length?`<br><i>Fallback form from ${fbFor.map(nameOf).map(esc).join(', ')}: no requirements there</i>`:'');
   openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
    <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>
    ${st<=0?'<p>Hatches from a Digi-Egg.</p>':
-     row(n>=1||raised,'Evolves from (1 defeat)',from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+
+     row(n>=1||raised,'Evolves from (1 defeat)',(from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+(dsrc.length?'<br>DNA: '+dsrc.map(g=>g.map(nameOf).map(esc).join(' + ')).join(' or '):''))+
      row(n>=5||raised,'Key stat (5 defeats)',stat)+
      row(n>=10||raised,'Full requirements (10 defeats or raised)',full)}`);
 }
@@ -1130,7 +1190,8 @@ function modeAction(m){
 }
 function panelAction(a){
   if(a==='close'){closePanel();return}
-  if(a==='store'){const p=S.pet;S.storage.push({folder:p.folder,stage:STAGES[p.stage],stats:{pow:p.pow,grd:p.grd,spd:p.spd,mnd:p.mnd},date:new Date().toLocaleDateString()});S.pet=null;S.eggs=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
+  if(a==='storeask'){$('card').querySelector('.btns:last-of-type').outerHTML=`<p><b>Store ${esc(nameOf(S.pet.folder))} now?</b> It stays at this stage in Storage as a DNA partner, and you get a new egg.</p><div class="btns"><button data-p="store" class="alt">Yes, store it</button><button data-p="close">Cancel</button></div>`;return}
+  if(a==='store'){const p=S.pet;S.storage.push(storeEntry(p));S.pet=null;S.eggs=null;closePanel();save();jingle([784,659,523,784,1046]);eggPanel();return}
   if(a==='solo_battle'){closePanel();if(canAct(false))startBattle('quick',Math.max(0,S.adv.unlocked-1),false);return}
   if(a==='solo_adv'){zonePanel();return}
   if(a==='coop_battle'||a==='coop_adv'){hostJoinPanel(a.slice(5));return}
@@ -1143,6 +1204,7 @@ function panelAction(a){
   if(a==='net_cancel'){netClose();closePanel();return}
   if(a.startsWith('intel_')){intelPanel(a.slice(6));return}
   if(a==='tab_storage'){storagePanel();return}
+  if(a.startsWith('swap_')){swapIn(+a.slice(5));return}
   if(a==='tab_dex'){dexPanel();return}
   if(a==='sound'){S.sound=!S.sound;save();menuPanel();return}
   if(a==='export'){const c=btoa(unescape(encodeURIComponent(JSON.stringify(S))));$('saveTxt').value=c;try{navigator.clipboard.writeText(c).then(()=>toast('Save code copied'),()=>{})}catch(e){}return}
@@ -1189,12 +1251,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 
 async function boot(){
   resize();requestAnimationFrame(frame);
-  S=load()||newState();S.speed=1;delete S.facesRight;S.dex=S.dex||{};S.kills=S.kills||{};if(S.pet&&!S.pet.egg&&!S.pet.lv){S.pet.lv=Math.max(1,LEVEL_REQ[Math.max(0,S.pet.stage-1)]||1);S.pet.exp=0}else if(S.pet&&!S.pet.lv){S.pet.lv=1;S.pet.exp=0}if(S.pet&&S.pet.folder)addDex(S.pet.folder);(S.storage||[]).forEach(x=>addDex(x.folder));
+  S=load()||newState();S.speed=1;delete S.facesRight;S.dex=S.dex||{};S.kills=S.kills||{};if(S.pet&&!S.pet.egg&&!S.pet.lv){S.pet.lv=Math.max(1,LEVEL_REQ[Math.max(0,S.pet.stage-1)]||1);S.pet.exp=0}else if(S.pet&&!S.pet.lv){S.pet.lv=1;S.pet.exp=0}if(S.pet&&S.pet.folder){addDex(S.pet.folder);}(S.storage||[]).forEach(x=>addDex(x.folder));
   for(const b of BASES){try{const r=await fetch(b+'digimon.json');if(!r.ok)continue;const j=await r.json();DB={};
     if(Array.isArray(j))j.forEach(e=>{if(e&&e.folder)DB[e.folder]=e});else Object.entries(j).forEach(([k,e])=>{DB[e.folder||k]=e});
     BASE=b;break}catch(e){}}
   if(!DB){DB=false;msg('Check your internet connection, then reload.');return}
   sortZones();pickStarters();
+  if(S.pet&&S.pet.final&&S.pet.folder&&nextCands(S.pet.folder,S.pet.stage).length)S.pet.final=false;// e.g. Imperialdramon DM now has Fighter Mode
   const gap=(Date.now()-(S.last||Date.now()))/1000;lastReal=Date.now();
   if(gap>1)advance(gap);
   if(S.pet&&S.pet.evolving)S.pet.evolving=false;
