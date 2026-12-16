@@ -345,8 +345,8 @@ function canEvolveNow(p){return p.stageT>=STAGE_DUR[p.stage]&&(p.lv||1)>=LEVEL_R
 async function evolve(){
   const p=S.pet;p.evolving=true;
   const next=p.stage+1;let target=null,used=null,dna=false;
-  if(p.dnaPending){const t=p.dnaPending;delete p.dnaPending;if(await hasSprite(t)){target=t;dna=true}}
-  else if(canEvolveNow(p)){const d=soloDna(p);if(d&&await hasSprite(d.to)){target=d.to;used=d.partners;dna=true}}
+  let mates=null;if(p.dnaPending){const t=p.dnaPending,pf=p.dnaPartner;delete p.dnaPending;delete p.dnaPartner;if(await hasSprite(t)){target=t;dna=true;mates=pf?[pf]:[]}}
+  else if(canEvolveNow(p)){const d=soloDna(p);if(d&&await hasSprite(d.to)){target=d.to;used=d.partners;mates=d.partners;dna=true}}
   if(!target&&p.final){p.evolving=false;return}
   if(!target&&p.stage===0){const OLD2={botamon:'koromon',yukimibotamon:'nyaromon',jyarimon:'gigimon'};const pref=OLD_LINES[p.line]?OLD2[eggFolder(p.line)]:null;
     for(const t of[pref,...nextCands(p.folder,0).sort()].filter(Boolean))if(await hasSprite(t)){target=t;break}}
@@ -356,15 +356,18 @@ async function evolve(){
   }
   if(!target){p.final=true;p.evolving=false;toast(nameOf(p.folder)+' reached its final form!');save();return}
   getAnim(target,'idle');getAnim(target,'attack');
-  evo={from:p.folder,to:target,t0:now()};MODE='evo';msg(dna?'DNA Digivolving…':'Digivolving…');
-  jingle([392,523,659,784,1046,1318],140);setTimeout(()=>{if(evo){beep(1568,.15);beep(2093,.25)}},2900);
+  // Jogress: a close-up of each partner, then the DNA helix, then the normal Digivolution scene
+  const cast=dna?[p.folder,...(mates||[])]:[];cast.forEach(f=>getAnim(f,'idle'));
+  const pre=cast.length>1?cast.length*JOG_CU+JOG_VFX:0;
+  evo={from:p.folder,to:target,t0:now(),pre,cast};MODE='evo';msg(dna?'DNA Digivolving…':'Digivolving…');
+  jingle([392,523,659,784,1046,1318],140);setTimeout(()=>{if(evo){beep(1568,.15);beep(2093,.25)}},2900+pre);if(pre)cast.forEach((f,i)=>setTimeout(()=>{if(evo)beep(660+i*220,.12,'square',.06)},i*JOG_CU+150));
   setTimeout(()=>{
     if(used)for(const f of used){const i=S.storage.findIndex(x=>x.folder===f);if(i>=0)S.storage.splice(i,1)}
     p.folder=target;addDex(target);preloadMon(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
     p.evolving=false;evo=null;MODE='home';msg('');
     p.final=!nextCands(target,p.stage).length;
     toast((dna?'DNA Digivolved into ':'Digivolved into ')+nameOf(target)+'!'+(used?' ('+used.map(nameOf).join(', ')+' joined from Storage)':'')+(p.final?' Final form!':''));save();
-  },EVO_MS);
+  },EVO_MS+pre);
 }
 
 // ---------- home scene ----------
@@ -458,8 +461,46 @@ function silhouette(f,anim,cx,by,box,col,alpha,t0,loop=true){// the Digimon as a
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=alpha;ctx.drawImage(OC,0,0);ctx.restore();
 }
 function evoFrame(fr,cx,cy,h,alpha=1){if(!(EVOIMG.complete&&EVOIMG.naturalWidth))return;const w=h*135/150;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=false;ctx.drawImage(EVOIMG,fr*135,0,135,150,cx-w/2,cy-h/2,w,h);ctx.restore()}
+// orbs.png: blue and gold orb, 96×96 each. They rise from the bottom, twisting around each other faster and faster, and fly off the top.
+const JOG_CU=1100,JOG_VFX=2600,ORBIMG=new Image();ORBIMG.src='orbs.png';
+function orbAt(k,i){// position of orb i at progress k (0..1): helix around x=160, rising and speeding up
+  const a=(i?Math.PI:0)+Math.PI/2+7*Math.PI*Math.pow(k,1.35),R=62*(1-.55*k),y=236-330*Math.pow(k,1.7);
+  return{x:160+R*Math.sin(a),y,z:Math.cos(a)}}// z>0: in front
+const JOG_COL=['#4fc3f7','#ffc94d','#ff7a6b','#b388ff'];
+function drawJogress(ms){
+  const n=evo.cast.length,cuEnd=n*JOG_CU;ctx.fillStyle='#0b1026';ctx.fillRect(0,-OY,W,SH);
+  if(ms<cuEnd){// close-up of each partner sliding in over speed lines in its colour
+    const i=Math.floor(ms/JOG_CU),e=(ms-i*JOG_CU)/JOG_CU,f=evo.cast[i],col=JOG_COL[i%JOG_COL.length],dir=i%2?-1:1;
+    ctx.save();ctx.globalAlpha=.55;ctx.strokeStyle=col;ctx.lineWidth=3;
+    for(let k=0;k<16;k++){const y=-OY+((k*37+ms*.9)%SH),len=60+(k*53)%120,x=((k*71+ms*1.6*dir)%(W+200)+W+200)%(W+200)-100;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+len*dir,y);ctx.stroke()}ctx.restore();
+    const gr=ctx.createLinearGradient(0,40,0,240);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(.5,col+'55');gr.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=gr;ctx.fillRect(0,40,W,200);
+    const slide=Math.max(0,1-e/.22),x=160-dir*slide*260+dir*e*14;
+    drawMon(f,'idle',x,262,210,flipFor(dir>0),evo.t0,true,1);
+    const ta=Math.min(1,e/.2)*Math.min(1,(1-e)/.15);ctx.save();ctx.globalAlpha=Math.max(0,ta);ctx.font='900 26px system-ui';ctx.textAlign='center';
+    ctx.lineWidth=5;ctx.strokeStyle='#0b1026';ctx.strokeText(nameOf(f).toUpperCase(),160,232);ctx.fillStyle=col;ctx.fillText(nameOf(f).toUpperCase(),160,232);ctx.restore();
+    if(e<.12){ctx.fillStyle=`rgba(255,255,255,${.6*(1-e/.12)})`;ctx.fillRect(0,-OY,W,SH)}
+    return;
+  }
+  // two orbs intertwining as they rise
+  const e=(ms-cuEnd)/JOG_VFX,gl=ctx.createRadialGradient(160,150,4,160,150,180);
+  gl.addColorStop(0,`rgba(140,200,255,${.3*e})`);gl.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=gl;ctx.fillRect(0,-OY,W,SH);
+  if(ORBIMG.complete&&ORBIMG.naturalWidth){
+    ctx.save();ctx.imageSmoothingEnabled=false;ctx.globalCompositeOperation='lighter';
+    const order=orbAt(e,0).z<orbAt(e,1).z?[0,1]:[1,0];// draw the one further back first
+    for(const i of order){
+      for(let n=16;n>=1;n--){const k=e-n*.012;if(k<0)continue;const p=orbAt(k,i),sz=(26+10*p.z)*(1-n/20);ctx.globalAlpha=.5*(1-n/17);
+        ctx.drawImage(ORBIMG,i*96,0,96,96,p.x-sz/2,p.y-sz/2,sz,sz)}// trail
+      const p=orbAt(e,i),sz=(52+16*p.z)*(1+.08*Math.sin(ms/45+i));ctx.globalAlpha=1;ctx.drawImage(ORBIMG,i*96,0,96,96,p.x-sz/2,p.y-sz/2,sz,sz);
+    }
+    ctx.restore();
+    for(let n=0;n<18;n++){const k=(n*.137+ms/1900)%1,i=n%2,p=orbAt(Math.max(0,e-k*.25),i);ctx.fillStyle=i?`rgba(255,215,120,${.7*(1-k)})`:`rgba(150,220,255,${.7*(1-k)})`;
+      ctx.fillRect(p.x+Math.sin(n*7.1)*14*k,p.y+20*k+Math.cos(n*3.3)*8,2,2)}// sparkles shed behind
+  }
+  if(e>.9){ctx.fillStyle=`rgba(255,255,255,${(e-.9)/.1})`;ctx.fillRect(0,-OY,W,SH)}
+}
 function drawEvo(t){
-  const ms=t-evo.t0,by=205,ob=100,nb=130,oc=by-58,nc=oc,cx=160;// one fixed centre for every effect frame, so nothing jumps when the shapes switch
+  if(evo.pre&&t-evo.t0<evo.pre){drawJogress(t-evo.t0);return}
+  const ms=t-evo.t0-(evo.pre||0),by=205,ob=100,nb=130,oc=by-58,nc=oc,cx=160;// one fixed centre for every effect frame, so nothing jumps when the shapes switch
   // dark sky with a glow that grows toward the burst
   ctx.fillStyle='#0b1026';ctx.fillRect(0,-OY,W,SH);
   const glow=ms<2900?Math.min(1,ms/2900):Math.max(.35,1-(ms-2900)/1500),gr=ctx.createRadialGradient(cx,oc,4,cx,oc,170);
@@ -473,8 +514,8 @@ function drawEvo(t){
     evoFrame(Math.min(7,Math.floor(k*8)),cx,oc,(120+40*k)*EVO_FX,.95);
   }else{// burst, then the new form appears in colour
     const r=ms-2900,at=getAnim(evo.to,'attack'),ad=at.done?at.frames.length*62.5:0,roar=r>350&&r-350<ad;
-    drawMon(evo.to,roar?'attack':'idle',cx,by,nb,flipFor(true),roar?evo.t0+3250:evo.t0,!roar,1);
-    if(r<900)silhouette(evo.to,roar?'attack':'idle',cx,by,nb,'#ffffff',1-r/900,roar?evo.t0+3250:evo.t0,!roar);
+    drawMon(evo.to,roar?'attack':'idle',cx,by,nb,flipFor(true),roar?evo.t0+(evo.pre||0)+3250:evo.t0,!roar,1);
+    if(r<900)silhouette(evo.to,roar?'attack':'idle',cx,by,nb,'#ffffff',1-r/900,roar?evo.t0+(evo.pre||0)+3250:evo.t0,!roar);
     if(r<350)evoFrame(8,cx,nc,175*EVO_FX);else evoFrame(Math.min(11,9+Math.floor((r-350)/300)),cx,nc,170*EVO_FX,Math.max(0,1-(r-1250)/500));
     if(r<600){ctx.fillStyle=`rgba(255,255,255,${1-r/600})`;ctx.fillRect(0,-OY,W,SH)}
   }
@@ -1207,7 +1248,7 @@ function pvpApply(r){
 function friendDnaNote(){
   const p=S.pet,fr=NET?.friend;if(!p||!fr||p.dnaPending)return'';const d=friendDna(p.folder,fr.f,!!NET.host);if(!d)return'';
   if(!(canEvolveNow(p)&&fr.ok))return' DNA partners! Both need their level and stage time to DNA Digivolve.';
-  p.dnaPending=d.to;return' DNA link with '+nameOf(fr.f)+'! '+nameOf(p.folder)+' will DNA Digivolve into '+nameOf(d.to)+' back home.';
+  p.dnaPending=d.to;p.dnaPartner=fr.f;return' DNA link with '+nameOf(fr.f)+'! '+nameOf(p.folder)+' will DNA Digivolve into '+nameOf(d.to)+' back home.';
 }
 function pvpEnd(won){
   const p=S.pet;p.battles++;let txt;

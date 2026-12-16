@@ -1,8 +1,8 @@
 // Digi V-Pet offline support.
 // Game files (this folder): network first so uploads show up, cached copy when offline.
 // Sprites, digimon.json and PeerJS from the CDNs: kept in a cache once loaded, so they work offline.
-const APP='dvpet-app-v3',SPR='dvpet-sprites';
-const FILES=["./", "index.html", "manifest.webmanifest", "bg.png", "evo.png", "hit.png", "shield.png", "energy.png", "device.png", "dojo.png", "eggs.png", "icon-192.png", "icon-512.png", "meat.png", "memkeys.png", "memtable.png", "pill.png", "poop.png", "popup_adv.png", "popup_battle.png", "rope.png", "sandbag.png", "trainbtns.png", "turret.png", "wave.png", "zone_desert.png", "zone_sea.png", "zone_sky.png", "zone_volcano.png"];
+const APP='dvpet-app-v6',SPR='dvpet-sprites';
+const FILES=["./", "index.html", "manifest.webmanifest", "bg.png", "evo.png", "orbs.png", "hit.png", "shield.png", "energy.png", "device.png", "dojo.png", "eggs.png", "icon-192.png", "icon-512.png", "meat.png", "memkeys.png", "memtable.png", "pill.png", "poop.png", "popup_adv.png", "popup_battle.png", "rope.png", "sandbag.png", "trainbtns.png", "turret.png", "wave.png", "zone_desert.png", "zone_sea.png", "zone_sky.png", "zone_volcano.png"];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(APP).then(c=>Promise.all(FILES.map(f=>c.add(f).catch(()=>{})))));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('dvpet-app-')&&k!==APP).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 const CDN=/^https:\/\/(cdn\.jsdelivr\.net|raw\.githubusercontent\.com)\//;
