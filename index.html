@@ -617,7 +617,7 @@ const STYLES=['Aggressive','Defensive','Tricky','Balanced'];
 const styleOf=f=>STYLES[(hashOf(f)>>7)%4];
 const STYLE_TXT={Aggressive:'Attacks a lot',Defensive:'Guards, then strikes back with Special',Tricky:'Repeats a move, then switches',Balanced:'No clear pattern'};
 function aiPick(side){
-  const st=styleOf(side.f),M=['attack','guard','special'];let w;
+  const st=side.style||styleOf(side.f),M=['attack','guard','special'];let w;
   if(st==='Aggressive')w=[.55,.15,.3];
   else if(st==='Defensive')w=side.last==='guard'?[.2,.2,.6]:[.2,.55,.25];
   else if(st==='Tricky'){if(side.last&&(side.rep||0)<2&&Math.random()<.7){side.rep=(side.rep||0)+1;return side.last}
@@ -637,7 +637,7 @@ function startTiming(pk,done){
 const tmPos=t=>{const x=((t-TM.t0)/900)%2;return x<1?x:2-x};
 function tmStop(timeout){
   if(!TM)return;const T0=TM,x=tmPos(now()),off=Math.abs(x-T0.c),q=timeout?'miss':off<=T0.sw?'great':off<=T0.ow?'ok':'miss';
-  TM=null;setMode(MODE,T0.prev);FX.push({k:'text',x:MODE==='cbattle'?75:85,txt:TM_Q[q].txt,t0:now(),dur:700});beep(q==='great'?1175:q==='ok'?784:300,.06);T0.done(q);
+  TM=null;setMode(MODE,T0.prev);FX.push({k:'text',x:MODE==='raid'&&R?R_POS[R.me][0]:MODE==='cbattle'?75:85,...(MODE==='raid'&&R?{y:R_POS[R.me][1]-50}:{}),txt:TM_Q[q].txt,t0:now(),dur:700});beep(q==='great'?1175:q==='ok'?784:300,.06);T0.done(q);
 }
 function drawTiming(t){
   if(!TM)return;if(t-TM.t0>3200){tmStop(true);return}
@@ -729,21 +729,21 @@ const bodyY=()=>200-Math.min(110,BOX[S.pet.stage])*.5;
 function drawFX(t,phase){
   FX=FX.filter(f=>t<f.t0+f.dur);
   for(const f of FX){const e=(t-f.t0)/f.dur;if(e<0)continue;
-    if(phase==='back'&&f.k==='shield'){const r=34+e*10;ctx.save();ctx.globalAlpha=(1-e)*.8;ctx.strokeStyle='#bfe6ff';ctx.lineWidth=4;ctx.fillStyle='rgba(120,200,255,.25)';ctx.beginPath();ctx.ellipse(f.x,bodyY(),r,r*1.15,0,0,7);ctx.fill();ctx.stroke();
-      ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(f.x,bodyY(),r*.7,-2.4,-0.8);ctx.stroke();ctx.restore()}
+    if(phase==='back'&&f.k==='shield'){const r=34+e*10;ctx.save();ctx.globalAlpha=(1-e)*.8;ctx.strokeStyle='#bfe6ff';ctx.lineWidth=4;ctx.fillStyle='rgba(120,200,255,.25)';ctx.beginPath();ctx.ellipse(f.x,(f.y??bodyY()),r,r*1.15,0,0,7);ctx.fill();ctx.stroke();
+      ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(f.x,(f.y??bodyY()),r*.7,-2.4,-0.8);ctx.stroke();ctx.restore()}
     if(phase!=='front')continue;
-    if(f.k==='ball'){const x=f.x0+(f.x1-f.x0)*e,y=bodyY()-Math.sin(e*Math.PI)*18;ctx.save();
+    if(f.k==='ball'){const x=f.x0+(f.x1-f.x0)*e,y=(f.y??bodyY())-Math.sin(e*Math.PI)*18;ctx.save();
       for(let i=4;i>0;i--){ctx.globalAlpha=.18;ctx.fillStyle=f.c;ctx.beginPath();ctx.arc(x-(f.x1-f.x0)*.04*i,y,9-i,0,7);ctx.fill()}
       ctx.globalAlpha=1;ctx.fillStyle=f.c;ctx.shadowColor=f.c;ctx.shadowBlur=14;ctx.beginPath();ctx.arc(x,y,9,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,4,0,7);ctx.fill();ctx.restore()}
-    if(f.k==='burst'){const R=(f.big?46:32)*(.4+e),y=bodyY();ctx.save();ctx.globalAlpha=1-e;
+    if(f.k==='burst'){const R=(f.big?46:32)*(.4+e),y=(f.y??bodyY());ctx.save();ctx.globalAlpha=1-e;
       ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(f.x,y,R*.45*(1-e*.5),0,7);ctx.fill();
       ctx.strokeStyle=f.c;ctx.lineWidth=3;
       for(let i=0;i<10;i++){const a=i/10*6.283+(f.t0%7),r0=R*.5,r1=R*(1+(i%3)*.15);ctx.beginPath();ctx.moveTo(f.x+Math.cos(a)*r0,y+Math.sin(a)*r0);ctx.lineTo(f.x+Math.cos(a)*r1,y+Math.sin(a)*r1);ctx.stroke()}
       ctx.restore()}
     if(f.k==='ghost'){const c=f.who,x=c===B?.me?85:235,dir=c===B?.me?-1:1;ctx.save();
       for(let i=1;i<=2;i++)drawMon(c.f,'idle',x+dir*i*10*Math.sin(e*Math.PI),200,Math.min(110,BOX[S.pet.stage]),flipFor(c===B.me),c.at,true,.28/i);
-      ctx.restore();ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.strokeStyle='#1d2a3a';ctx.lineWidth=4;ctx.globalAlpha=1-e;ctx.strokeText('Dodge!',x,bodyY()-40-e*12);ctx.fillText('Dodge!',x,bodyY()-40-e*12);ctx.globalAlpha=1;ctx.textAlign='left'}
-    if(f.k==='text'){ctx.save();ctx.globalAlpha=1-e;ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.fillStyle='#e67e22';const y=bodyY()-48-e*16;ctx.strokeText(f.txt,f.x,y);ctx.fillText(f.txt,f.x,y);ctx.restore()}
+      ctx.restore();ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.strokeStyle='#1d2a3a';ctx.lineWidth=4;ctx.globalAlpha=1-e;ctx.strokeText('Dodge!',x,(f.y??bodyY())-40-e*12);ctx.fillText('Dodge!',x,(f.y??bodyY())-40-e*12);ctx.globalAlpha=1;ctx.textAlign='left'}
+    if(f.k==='text'){ctx.save();ctx.globalAlpha=1-e;ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.fillStyle='#e67e22';const y=(f.y??bodyY())-48-e*16;ctx.strokeText(f.txt,f.x,y);ctx.fillText(f.txt,f.x,y);ctx.restore()}
   }
 }
 function drawBattle(t){
@@ -766,6 +766,235 @@ function drawBattle(t){
   drawTiming(t);
   if(B.dmg&&t-B.dmg.t<800){const x=B.dmg.who===B.me?85:235;ctx.font='bold 24px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';const s=B.dmg.n?'-'+B.dmg.n:'Miss';ctx.strokeText(s,x,90-(t-B.dmg.t)/30);ctx.fillStyle='#c0392b';ctx.fillText(s,x,90-(t-B.dmg.t)/30);ctx.textAlign='left'}
   if(B.ph==='end')bigText(B.me.hp>0?'WIN!':'LOSE',B.me.hp>0?'#1e8449':'#c0392b');
+}
+
+// ---------- Raid: 2–4 players vs a weekly Mega boss ----------
+// Star link: the host's game talks to every guest, decides the boss's moves and every turn, and sends results to all.
+// Mechanics: boss hint (best Mind) · Attack targets one player (a winning Guard covers them) · Special hits everyone
+// · Charged ultimate announced a turn ahead (Guard it; half the team guarding = Team Shield) · Break gauge → stun
+// · 3 phases (66%, 33%) · 20-turn limit · knocked-out players Cheer (+10% team damage each).
+const RAID_PREFIX='dvpet-raid-',RAID_TURNS=20,RAID_BREAK=12,RAID_REQ={stage:4,lv:25};
+const RAID_BOSSES=[
+  {f:'wargreymon',ult:'Gaia Force'},{f:'metalgarurumon',ult:'Cocytus Breath'},{f:'machinedramon',ult:'Giga Cannon'},
+  {f:'piedmon',ult:'Trump Sword'},{f:'imperialdramon_fightermode',ult:'Positron Laser'},{f:'gallantmon',ult:'Final Elysion'},
+  {f:'seraphimon',ult:'Seven Heavens'},{f:'apocalymon',ult:'Total Annihilation'}];
+const raidWeek=()=>Math.floor((Date.now()/86400000+3)/7);// changes every Monday
+async function raidBossOfWeek(){for(let i=0;i<RAID_BOSSES.length;i++){const b=RAID_BOSSES[(raidWeek()+i)%RAID_BOSSES.length];if(DB[b.f]&&await hasSprite(b.f))return b}return null}
+const raidBossNow=()=>RAID_BOSSES[raidWeek()%RAID_BOSSES.length];
+const raidOk=()=>S.pet&&!S.pet.egg&&S.pet.stage>=RAID_REQ.stage&&(S.pet.lv||1)>=RAID_REQ.lv;
+let R=null;
+const rSend=(c,m)=>{try{c?.open&&c.send(m)}catch(e){}};
+function rBroadcast(m){if(!R)return;if(R.host)R.conns.forEach(c=>c&&rSend(c,m));else rSend(R.conn,m)}
+function raidClose(){if(!R)return;const r=R;R=null;try{r.conn?.close()}catch(e){}(r.conns||[]).forEach(c=>{try{c?.close()}catch(e){}});try{r.peer?.destroy()}catch(e){}clearTimeout(r.timer)}
+function raidQuit(why){const was=R;if(was&&!was.over)rBroadcast({t:'rleave'});raidClose();if(MODE==='raid'){setMode('home');msg('')}closePanel();if(why)toast(why)}
+const rMon=()=>({...myMon(),lv:S.pet.lv||1});
+async function raidHost(){
+  if(!raidOk()){toast('Raids need an Ultimate or higher at Lv '+RAID_REQ.lv+'+');return}
+  try{await loadPeer()}catch(e){toast('Could not load the connection. Check your internet.');return}
+  raidClose();netClose();const code=newCode()+'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)];
+  const peer=new Peer(RAID_PREFIX+code);R={host:true,peer,code,conns:[null],members:[rMon()],me:0,ph:'lobby'};raidLobbyPanel('Connecting…');
+  peer.on('open',()=>{if(R?.peer===peer)raidLobbyPanel()});
+  peer.on('connection',c=>{
+    if(!R||R.peer!==peer||R.ph!=='lobby'||R.members.length>=4){c.on('open',()=>{rSend(c,{t:'rfull'});setTimeout(()=>{try{c.close()}catch(e){}},400)});return}
+    c.on('data',m=>raidHostData(c,m));c.on('close',()=>raidGuestGone(c));c.on('error',()=>raidGuestGone(c));
+  });
+  peer.on('error',e=>{if(!R||R.peer!==peer)return;if(e.type==='unavailable-id'){raidHost();return}raidQuit(e.type==='network'||e.type==='server-error'||e.type==='socket-error'?'Could not reach the connection server. Check your internet.':'Connection problem ('+e.type+')')});
+}
+async function raidJoin(code){
+  if(!raidOk()){toast('Raids need an Ultimate or higher at Lv '+RAID_REQ.lv+'+');return}
+  try{await loadPeer()}catch(e){toast('Could not load the connection. Check your internet.');return}
+  raidClose();netClose();const peer=new Peer();R={host:false,peer,code,members:[],me:-1,ph:'lobby'};
+  waitPanel('<h2>Joining raid '+esc(code)+'</h2><p>Connecting…</p>');
+  peer.on('open',()=>{if(R?.peer!==peer)return;const c=peer.connect(RAID_PREFIX+code,{reliable:true});R.conn=c;
+    c.on('open',()=>rSend(c,{t:'rhello',mon:rMon()}));c.on('data',raidGuestData);c.on('close',()=>{if(R&&!R.over)raidQuit('The host left the raid')});c.on('error',()=>{if(R&&!R.over)raidQuit('Connection lost')})});
+  peer.on('error',e=>{if(!R||R.peer!==peer)return;raidQuit(e.type==='peer-unavailable'?'No raid with that code. Check it and try again.':'Connection problem ('+e.type+')')});
+}
+function raidLobbyPanel(status){
+  if(!R)return;const b=raidBossNow(),mem=R.members.map((m,i)=>`<div style="padding:6px 10px;border-radius:10px;margin:4px 0;background:${i===R.me?'#fff3c4':'#eef3fb'}">P${i+1} · <b>${esc(nameOf(m.f))}</b> · Lv ${m.lv} · ${esc(attrOf(m.f))}${i===0?' (host)':''}${i===R.me?' (you)':''}</div>`).join('');
+  const code=R.host?`<p style="font:800 40px system-ui;letter-spacing:.12em;text-align:center;margin:8px 0">${R.code}</p><p>Friends tap Battle → Co-op, type this code and tap Join.</p>`:'';
+  openPanel(`<h2>Raid${R.host?' room':''}</h2><p>This week's boss: <b>${esc(nameOf(b.f))}</b> (${esc(attrOf(b.f))}). Very tough. Bring your best team.</p>${code}
+   ${status?`<p style="opacity:.6">${esc(status)}</p>`:''}<p><b>Team ${R.members.length}/4</b></p>${mem}
+   ${R.host?`<div class="btns"><button class="alt" data-p="raid_go" ${R.members.length<2?'disabled':''}>Start raid${R.members.length<2?' (need 2+)':''}</button></div>`:'<p style="opacity:.6">Waiting for the host to start…</p>'}
+   <div class="btns"><button class="dark" data-p="raid_cancel">Leave</button></div>`,false);
+}
+function raidHostData(c,m){
+  if(!R||!m)return;let i=R.conns.indexOf(c);
+  if(m.t==='rhello'){if(R.ph!=='lobby'||R.members.length>=4)return;if(i<0){R.conns.push(c);R.members.push(m.mon);i=R.conns.length-1}
+    jingle([523,784]);raidLobbySync();return}
+  if(i<0)return;
+  if(m.t==='rpick'){raidTakePick(i,m.pk,m.q)}
+  else if(m.t==='rleave'){raidGuestGone(c)}
+}
+function raidLobbySync(){if(!R?.host)return;R.conns.forEach((c,i)=>c&&rSend(c,{t:'rlobby',members:R.members,you:i}));raidLobbyPanel()}
+function raidGuestGone(c){
+  if(!R?.host)return;const i=R.conns.indexOf(c);if(i<=0)return;
+  if(R.ph==='lobby'){R.conns.splice(i,1);R.members.splice(i,1);raidLobbySync();toast('A player left the lobby');return}
+  R.conns[i]=null;const p=R.team?.[i];if(p&&!p.gone){p.gone=true;p.hp=0;toast(nameOf(p.f)+' disconnected');rBroadcast({t:'rgone',i});raidMarkGone(i);raidTryResolve()}
+}
+function raidGuestData(m){
+  if(!R||!m)return;
+  if(m.t==='rfull'){raidQuit('That raid is full or already started');return}
+  if(m.t==='rlobby'){R.members=m.members;R.me=m.you;raidLobbyPanel()}
+  else if(m.t==='rstart'){raidBegin(m.st)}
+  else if(m.t==='rintent'){raidSetIntent(m.it)}
+  else if(m.t==='rlocked'){if(R.team)R.locked=m.l}
+  else if(m.t==='rturn'){raidPlay(m.r)}
+  else if(m.t==='rgone'){raidMarkGone(m.i)}
+  else if(m.t==='rleave'){if(!R.over)raidQuit('The host ended the raid')}
+}
+function raidMarkGone(i){const p=R?.team?.[i];if(p){p.gone=true;p.hp=0;p.anim='faint';p.at=now()}}
+// ---- host: build the boss ----
+async function raidStartHost(){
+  if(!R?.host||R.members.length<2)return;const bb=await raidBossOfWeek();if(!bb){toast('Raid boss sprites are not available');return}
+  const n=R.members.length,top=Math.max(...R.members.map(statSum)),boss={f:bb.f,ult:bb.ult,...spreadStats(Math.max(40,top)*1.3,bb.f),bond:60,st:stageIdx(bb.f)};
+  // HP aimed at ~13 turns: about half the team lands a hit each turn
+  const avg=R.members.reduce((a,m)=>a+(6+m.pow*.6+.3*m.mnd*.6)*60/(60+boss.grd),0)/n;
+  boss.max=boss.hp=Math.round(13*(.55*n)*avg*1.15);
+  const st={boss,members:R.members};R.ph='fight';rBroadcast({t:'rstart',st});raidBegin(st);
+  raidNextIntent();
+}
+function raidBegin(st){
+  closePanel();FX=[];R.ph='fight';R.over=false;R.turn=1;R.gauge=0;R.phase=1;R.locked=[];
+  R.boss={...st.boss,anim:'idle',at:now(),attr:attrOf(st.boss.f)};getAnim(R.boss.f,'idle');getAnim(R.boss.f,'attack');getAnim(R.boss.f,'faint');
+  R.team=st.members.map(m=>({...mkSide(m),lv:m.lv,gone:false}));
+  raidButtons();msg('Raid start! Defeat '+nameOf(R.boss.f)+' within '+RAID_TURNS+' turns.');jingle([392,523,659,784],120);
+}
+function raidButtons(){
+  const me=R?.team?.[R.me];if(!me)return;
+  setMode('raid',me.hp>0?[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]:[['cheer','Cheer','alt'],['leave','Leave','dark']]);
+}
+const RAID_STYLE={1:null,2:'Aggressive',3:'Tricky'};
+function raidNextIntent(){
+  if(!R?.host||R.over)return;const B0=R.boss,alive=R.team.map((p,i)=>p.hp>0?i:-1).filter(i=>i>=0);
+  let it;
+  if(R.stun){it={kind:'stun'};R.stun=0}
+  else if(R.charging){it={kind:'ult'};R.charging=false}
+  else{
+    const every=R.phase>=3?3:4;
+    if(R.turn>1&&R.turn%every===0){it={kind:'charge'};R.charging=true}
+    else{const ai={f:B0.f,last:R.last,rep:R.rep,style:RAID_STYLE[R.phase]},pk=aiPick(ai);R.last=ai.last;R.rep=ai.rep;
+      const tgt=pk==='attack'?pick(alive):-1,bestM=Math.max(...R.team.filter(p=>p.hp>0).map(p=>p.mnd)),acc=.5+.3*bestM/(bestM+CAPS[5]*.5);
+      it={kind:'move',pk,tgt,hint:Math.random()<acc?pk:pick(['attack','guard','special'].filter(x=>x!==pk))}}
+  }
+  if(R.turn>RAID_TURNS)it={kind:'final'};
+  R.intentReal=it;const shown=it.kind==='move'?{kind:'move',hint:it.hint,tgt:it.hint==='attack'?it.tgt:-1}:it;
+  rBroadcast({t:'rintent',it:shown});raidSetIntent(shown);
+  clearTimeout(R.timer);R.timer=setTimeout(()=>raidTryResolve(true),30000);
+  if(it.kind==='final')setTimeout(()=>raidTryResolve(true),1200);
+}
+function raidSetIntent(it){
+  if(!R)return;R.intent=it;R.picks={};R.qs={};R.cheers={};R.myPick=null;R.locked=[];R.ph='choose';raidButtons();const me=R.team[R.me];
+  const T={stun:'The boss is stunned! Free hits!',charge:nameOf(R.boss.f)+' is charging '+R.boss.ult+'! Guard NEXT turn!',ult:R.boss.ult+'! GUARD NOW!',final:'Time is up…'};
+  msg((it.kind==='move'?(it.tgt>=0?'Eyeing '+(it.tgt===R.me?'YOU':nameOf(R.team[it.tgt].f))+'… ':'')+HINT_TXT[it.hint]:T[it.kind])+(me.hp>0?'':' You are down: tap Cheer.'));
+  if(it.kind==='ult'||it.kind==='charge')beep(180,.25,'sawtooth');
+}
+function raidAction(m){
+  if(!R)return;
+  if(m==='leave'){if(confirm('Leave the raid?'))raidQuit('You left the raid');return}
+  if(R.ph!=='choose'||R.myPick)return;const me=R.team[R.me];
+  if(m==='cheer'){if(me.hp>0)return;R.myPick='cheer';msg('You cheer for your team!');FX.push({k:'text',x:R_POS[R.me][0],y:R_POS[R.me][1]-40,txt:'GO!',t0:now(),dur:700});
+    if(R.host)raidTakePick(0,'cheer','ok');else rSend(R.conn,{t:'rpick',pk:'cheer',q:'ok'});return}
+}
+function raidPick(pk,q){
+  if(!R||R.ph!=='choose'||R.myPick)return;R.myPick=pk;msg('You picked '+PN[pk]+'. Waiting for the team…');
+  if(R.host)raidTakePick(0,pk,q);else rSend(R.conn,{t:'rpick',pk,q});
+}
+function raidTakePick(i,pk,q){
+  if(!R?.host||R.ph!=='choose')return;const p=R.team[i];if(!p)return;
+  if(pk==='cheer'){if(p.hp<=0)R.cheers[i]=1}else if(p.hp>0&&BEATS[pk]){R.picks[i]=pk;R.qs[i]=TM_Q[q]?q:'ok'}
+  R.locked=R.team.map((p,j)=>!!R.picks[j]);rBroadcast({t:'rlocked',l:R.locked});raidTryResolve();
+}
+// ---- host: resolve one turn ----
+function raidTryResolve(force){
+  if(!R?.host||R.ph!=='choose'||R.over)return;const it=R.intentReal,alive=R.team.map((p,i)=>i).filter(i=>R.team[i].hp>0&&!R.team[i].gone);
+  if(it.kind==='final'){const ev=alive.map(i=>({to:i,d:R.team[i].hp,note:'Finish!'}));raidSendTurn({ev,boss:0,it,gauge:R.gauge,phase:R.phase});return}
+  if(!force&&alive.some(i=>!R.picks[i]))return;
+  clearTimeout(R.timer);
+  alive.forEach(i=>{if(!R.picks[i]){R.picks[i]='guard';R.qs[i]='miss'}});
+  const E=R.boss,pk=R.picks,ev=[],cheer=1+.1*Object.keys(R.cheers).length,phaseMul=R.phase===3?1.3:R.phase===2?1.15:1;
+  let hit=0;const winners=[];
+  if(it.kind==='stun'){alive.forEach(i=>{const h=hitDmg(R.team[i],E,pk[i],1.5*cheer*TM_Q[R.qs[i]].atk);ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d})}
+  else if(it.kind==='charge'){// boss is busy charging: every Attack/Special lands, Guard does nothing
+    alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*TM_Q[R.qs[i]].atk);ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}})}
+  else if(it.kind==='ult'){
+    const guards=alive.filter(i=>pk[i]==='guard'),shield=guards.length>=Math.ceil(alive.length/2);
+    alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*TM_Q[R.qs[i]].atk);ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}});
+    alive.forEach(i=>{const g=pk[i]==='guard',m=2.2*phaseMul*(g?(R.qs[i]==='great'?.1:.3):1)*(shield?.5:1);ev.push({from:'b',to:i,pk:'special',...hitDmg(E,R.team[i],'special',m,true),note:shield?'Team Shield!':g?'Guarded':''})});
+  } else {
+    const bp=it.pk,res={};alive.forEach(i=>res[i]=BEATS[pk[i]]===bp?'win':BEATS[bp]===pk[i]?'lose':'tie');
+    const cover=alive.some(i=>res[i]==='win'&&pk[i]==='guard');
+    alive.forEach(i=>{if(res[i]==='win'||res[i]==='tie'){const h=hitDmg(R.team[i],E,pk[i],(res[i]==='tie'?.3:1)*cheer*TM_Q[R.qs[i]].atk,res[i]==='tie');ev.push({from:i,to:'b',pk:pk[i],...h,note:res[i]==='tie'?'Clash!':h.note});hit+=h.d;if(res[i]==='win')winners.push(i)}});
+    alive.forEach(i=>{
+      const hitMe=bp==='special'?res[i]!=='win':bp==='attack'?i===it.tgt&&res[i]!=='win':res[i]==='lose';// Guard counters players who lost to it
+      if(!hitMe)return;if(bp==='attack'&&cover&&res[i]==='lose'){ev.push({from:'b',to:i,pk:bp,d:0,note:'Covered!'});return}
+      const m=(res[i]==='tie'?.3:bp==='special'?.6:1)*phaseMul*(res[i]==='lose'?TM_Q[R.qs[i]].def:1);
+      ev.push({from:'b',to:i,pk:bp,...hitDmg(E,R.team[i],bp,m,res[i]==='tie'),note:res[i]==='tie'?'Clash!':''})});
+    // break gauge: +1 per winner, +3 more when 3+ (or the whole team) win with the same move
+    let g=winners.length;const same=winners.length>=Math.min(3,alive.length)&&winners.length>1&&winners.every(i=>pk[i]===pk[winners[0]]);if(same)g+=3;R.gauge=Math.min(RAID_BREAK,R.gauge+g);
+  }
+  let brk=false;if(R.gauge>=RAID_BREAK){R.gauge=0;R.stun=1;brk=true}
+  raidSendTurn({ev,it,picks:{...pk},cheers:Object.keys(R.cheers).length,gauge:R.gauge,brk});
+}
+function raidSendTurn(r){R.ph='anim';rBroadcast({t:'rturn',r});raidPlay(r)}
+const R_POS=[[110,196],[50,196],[135,222],[75,222]];
+const rX=k=>k==='b'?248:R_POS[k][0],rY=k=>k==='b'?150:R_POS[k][1]-28;
+function raidPlay(r){
+  if(!R?.team)return;R.ph='anim';const T=now(),E=R.boss;
+  if(r.brk){FX.push({k:'text',x:248,y:110,txt:'BREAK!',t0:T,dur:1100});FX.push({k:'shake',t0:T+100,dur:300});jingle([659,880,1175],90)}
+  if(r.cheers)FX.push({k:'text',x:90,y:150,txt:'Cheer x'+r.cheers+'!',t0:T,dur:900});
+  if(r.it.kind==='ult'){FX.push({k:'text',x:160,y:100,txt:R.boss.ult.toUpperCase()+'!',t0:T,dur:1200});FX.push({k:'shake',t0:T+300,dur:600})}
+  r.ev.forEach((e,n)=>{const t0=(r.brk?500:0)+n*Math.max(260,900-r.ev.length*60);
+    setTimeout(()=>{if(!R?.team)return;const A=e.from==='b'?E:R.team[e.from];if(A){A.anim='attack';A.at=now()}
+      const col=ATTR_COL[attrOf(A?.f||E.f)]||'#fff';
+      if(e.pk==='special'&&e.from!==undefined)FX.push({k:'ball',x0:rX(e.from),x1:rX(e.to),y:rY(e.to),c:col,t0:now()+120,dur:380});
+      if(e.pk==='guard')FX.push({k:'shield',x:rX(e.from),y:rY(e.from),t0:now(),dur:500});
+      setTimeout(()=>{if(!R?.team)return;if(A){A.anim='idle';A.at=now()}const D=e.to==='b'?E:R.team[e.to];if(!D)return;D.hp=Math.max(0,D.hp-(e.d||0));
+        if(e.d){FX.push({k:'burst',x:rX(e.to),y:rY(e.to),c:e.pk==='special'?col:'#fff3b0',big:e.note==='Critical!'||r.it.kind==='ult',t0:now(),dur:380});beep(120,.06,'square',.06)}
+        FX.push({k:'text',x:rX(e.to),y:rY(e.to),txt:(e.d?'-'+e.d:'')+(e.note?' '+e.note:'')||'Miss',t0:now(),dur:800});
+        if(D.hp<=0&&D.anim!=='faint'){D.anim='faint';D.at=now()}},380)},t0);
+  });
+  const total=(r.brk?500:0)+r.ev.length*Math.max(260,900-r.ev.length*60)+900;
+  setTimeout(()=>{if(!R?.team)return;R.gauge=r.gauge;
+    const won=R.boss.hp<=0,lost=R.team.every(p=>p.hp<=0);
+    if(won||lost){R.over=true;R.ph='end';clearTimeout(R.timer);setTimeout(()=>raidEnd(won),1500);return}
+    const ph=R.boss.hp<=R.boss.max/3?3:R.boss.hp<=R.boss.max*2/3?2:1;
+    if(ph>R.phase){R.phase=ph;FX.push({k:'text',x:248,y:100,txt:'PHASE '+ph+'!',t0:now(),dur:1200});FX.push({k:'shake',t0:now(),dur:400});beep(150,.3,'sawtooth')}
+    R.turn++;if(R.host)raidNextIntent()},total);
+}
+function raidEnd(won){
+  if(!R)return;const p=S.pet,boss=R.boss.f;R.over=true;let txt;
+  if(won){p.battles++;p.wins++;p.bond=Math.min(100,p.bond+3);S.kills=S.kills||{};S.kills[boss]=Math.max(10,(S.kills[boss]||0)+1);
+    S.badges=S.badges||{};S.badges[boss]=(S.badges[boss]||0)+1;
+    txt='Raid cleared in '+R.turn+' turns! '+nameOf(boss)+' raid badge earned. Full Digidex intel unlocked.'+addExp(Math.round(winExp(5,4,true)*1.5));jingle([523,659,784,1046,1318],110)}
+  else{p.battles++;p.injured=true;txt=(R.turn>RAID_TURNS?'Time ran out.':'Your team was defeated.')+' Your Digimon is injured. Give it Medicine.';beep(180,.3,'sawtooth')}
+  save();setTimeout(()=>{raidClose();if(MODE==='raid'){setMode('home');msg('')}},200);
+  openPanel(`<h2>${won?'Raid cleared!':'Raid failed'}</h2><p>${esc(txt)}</p>`);
+}
+function drawRaid(t){
+  const E=R.boss;drawTerrain(222,2);
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
+  drawFX(t,'back');
+  drawMon(E.f,E.anim,248,210,Math.min(130,BOX[E.st]*1.25),flipFor(false),E.at,E.anim!=='faint');
+  [1,0,3,2].forEach(i=>{const p=R.team[i];if(!p)return;const [x,y]=R_POS[i];drawMon(p.f,p.anim,x,y,Math.min(56,BOX[p.st]*.6),flipFor(true),p.at,p.anim!=='faint',p.gone?.35:1);
+    if(i===R.me){ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.moveTo(x-5,y-66);ctx.lineTo(x+5,y-66);ctx.lineTo(x,y-59);ctx.fill()}
+    if(R.ph==='choose'&&R.locked?.[i]){ctx.fillStyle='#2ecc71';ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.fillText('✓',x,y-70);ctx.textAlign='left'}
+    if(R.intent?.tgt===i&&R.ph==='choose'){ctx.strokeStyle='#e74c3c';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y-28,20,0,7);ctx.stroke()}});
+  drawFX(t,'front');ctx.restore();
+  // team list
+  rrect(4,4,128,8+R.team.length*15,6,'rgba(0,0,0,.5)');
+  R.team.forEach((p,i)=>{const y=8+i*15;ctx.font='bold 9px system-ui';ctx.fillStyle=i===R.me?'#ffd34d':'#fff';ctx.fillText('P'+(i+1)+' '+nameOf(p.f).slice(0,10),8,y+8);
+    ctx.fillStyle='#444';ctx.fillRect(74,y+2,54,6);ctx.fillStyle=p.gone?'#777':p.hp/p.max>.3?'#2ecc71':'#e74c3c';ctx.fillRect(74,y+2,54*p.hp/p.max,6)});
+  // boss bar
+  rrect(140,4,176,44,6,'rgba(0,0,0,.55)');ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';const rt='T'+Math.min(R.turn,RAID_TURNS)+'/'+RAID_TURNS+' · Ph'+R.phase;
+  let bn=nameOf(E.f)+' · '+E.attr;const room=164-ctx.measureText(rt).width-8;while(bn.length>3&&ctx.measureText(bn).width>room)bn=bn.slice(0,-2)+'…';
+  ctx.fillText(bn,146,16);ctx.textAlign='right';ctx.fillText(rt,310,16);ctx.textAlign='left';
+  ctx.fillStyle='#444';ctx.fillRect(146,21,164,8);ctx.fillStyle=R.phase===3?'#e74c3c':R.phase===2?'#e67e22':'#c0392b';ctx.fillRect(146,21,164*E.hp/E.max,8);
+  ctx.fillStyle='#ffd34d';ctx.font='bold 8px system-ui';ctx.fillText('BREAK',146,42);ctx.fillStyle='#444';ctx.fillRect(176,35,134,6);ctx.fillStyle='#4fc3f7';ctx.fillRect(176,35,134*R.gauge/RAID_BREAK,6);
+  // intent bubble
+  if(R.ph==='choose'&&R.intent){const it=R.intent,txt=it.kind==='move'?HINT_TXT[it.hint]:it.kind==='charge'?'Charging '+R.boss.ult+'!':it.kind==='ult'?R.boss.ult+'!':it.kind==='stun'?'Stunned!':'…';
+    ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(248-w/2,54,w,20,8,it.kind==='ult'||it.kind==='charge'?'#ffdddd':'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,248,68);ctx.textAlign='left'}
+  drawTiming(t);
+  if(R.ph==='end')bigText(E.hp<=0?'CLEARED!':'FAILED',E.hp<=0?'#1e8449':'#c0392b');
 }
 
 // ---------- adventure ----------
@@ -843,8 +1072,10 @@ function hostJoinPanel(kind){
   openPanel(`<h2>${adv?'Adventure with a friend':'Battle a friend'}</h2><p>Both phones must be online with this game open.</p>
    <div class="btns"><button class="alt" data-p="host_${kind}">Host<br><small>Create a room code</small></button></div>
    <p style="margin-top:16px"><b>Join a friend's room</b></p>
-   <input id="joinCode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE">
-   <div class="btns"><button data-p="net_join">Join</button></div>`);
+   <input id="joinCode" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="CODE">
+   <div class="btns"><button data-p="net_join">Join</button></div>
+   ${adv?'':`<p style="margin-top:16px"><b>Raid (2–4 players)</b><br><span style="font-size:14px">This week: ${esc(nameOf(raidBossNow().f))}. Needs an Ultimate or higher at Lv ${RAID_REQ.lv}+. Friends join with the 5-letter code above.</span></p>
+   <div class="btns"><button class="alt" data-p="raid_host" ${raidOk()?'':'disabled'}>Host a raid</button></div>`}`);
 }
 function hostZonePanel(){openPanel(`<h2>Pick a zone</h2><p>Your unlocked zones. Your friend joins you here.</p><div class="btns">${ZONES.map((z,i)=>`<button data-p="hz_${i}" ${i>=S.adv.unlocked?'disabled':''} style="background:${z.sky}">${z.n}${i>=S.adv.unlocked?' (locked)':''}</button>`).join('')}</div>`)}
 function friendsPanel(){
@@ -1161,7 +1392,7 @@ function intelPanel(f){
   const from=Object.keys(DB).filter(x=>nextCands(x,stageIdx(x)).includes(f)),dsrc=dnaSources(f);
   if(dsrc.length&&!from.length){const pairs=dsrc.map(g=>g.map(nameOf).map(esc).join(' + ')).join(' or ');
     openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
-     <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>`+
+     <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×${S.badges?.[f]?' · 🏅 Raid cleared ×'+S.badges[f]:''}</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>`+
      row(n>=1||raised,'DNA Digivolve from (1 defeat)',pairs)+
      row(n>=5||raised,'Key stat & fighting style (5 defeats)','None. DNA needs no stats.<br>Style: <b>'+styleOf(f)+'</b> ('+STYLE_TXT[styleOf(f)]+')')+
      row(n>=10||raised,'Full requirements (10 defeats or raised)',`Raise one partner to its level and stage time${LEVEL_REQ[Math.max(0,st-1)]?' (Lv '+LEVEL_REQ[st-1]+')':''} with the other partner(s) in Storage. Or both friends bring a partner that is ready and finish one battle or co-op battle together.`));return}
@@ -1169,7 +1400,7 @@ function intelPanel(f){
   const stat=STATN[r.key]+' '+r.need+' or more';
   const full=`${stat} · ${r.battles}+ battles in that stage · ${r.mistakes} care mistakes or fewer`+(LEVEL_REQ[Math.max(0,st-1)]?` · Lv ${LEVEL_REQ[st-1]}`:'')+(fbFor.length?`<br><i>Fallback form from ${fbFor.map(nameOf).map(esc).join(', ')}: no requirements there</i>`:'');
   openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
-   <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>
+   <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×${S.badges?.[f]?' · 🏅 Raid cleared ×'+S.badges[f]:''}</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>
    ${st<=0?'<p>Hatches from a Digi-Egg.</p>':
      row(n>=1||raised,'Evolves from (1 defeat)',(from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+(dsrc.length?'<br>DNA: '+dsrc.map(g=>g.map(nameOf).map(esc).join(' + ')).join(' or '):''))+
      row(n>=5||raised,'Key stat & fighting style (5 defeats)',stat+'<br>Style: <b>'+styleOf(f)+'</b> ('+STYLE_TXT[styleOf(f)]+')')+
@@ -1310,6 +1541,8 @@ function modeAction(m){
   const mv=['attack','guard','special'].includes(m);
   if(mv&&MODE==='battle'&&B&&B.ph==='choose'&&!(B.ctx==='pvp'&&NET?.myPick)){startTiming(m,q=>{if(MODE==='battle'&&B&&B.ph==='choose')B.ctx==='pvp'?pvpAction(m,q):choose(m,q)});return}
   if(mv&&MODE==='cbattle'&&C&&C.ph==='choose'&&!C.myPick&&C.sides?.[NET?.side]?.hp>0){startTiming(m,q=>{if(MODE==='cbattle'&&C)coopPick(m,q)});return}
+  if(mv&&MODE==='raid'&&R?.team&&R.ph==='choose'&&!R.myPick&&R.team[R.me]?.hp>0){startTiming(m,q=>{if(MODE==='raid'&&R)raidPick(m,q)});return}
+  if(MODE==='raid')return raidAction(m);
   if(['netlobby','coop','cbattle'].includes(MODE))return netAction(m);
   if(MODE==='battle')return B&&B.ctx==='pvp'?pvpAction(m):choose(m);
   if(MODE==='adv'){if(m==='next')advNext();if(m==='leave'&&!A.busy){setMode('home');msg('');save()}}
@@ -1326,7 +1559,10 @@ function panelAction(a){
   if(a.startsWith('hz_')){netStart(true,newCode(),{mode:'adv',zone:+a.slice(3)});return}
   if(a.startsWith('cz_')){const z=+a.slice(3);closePanel();netSend({t:'mode',m:'adv',zone:z});coopStart(z);return}
   if(a==='net_host'){netStart(true,newCode());return}
-  if(a==='net_join'){const c=($('joinCode')?.value||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(c.length!==4){toast('Type the 4-letter code');return}netStart(false,c);return}
+  if(a==='net_join'){const c=($('joinCode')?.value||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(c.length===5){raidJoin(c);return}if(c.length!==4){toast('Type the 4-letter code (5 letters for a raid)');return}netStart(false,c);return}
+  if(a==='raid_host'){raidHost();return}
+  if(a==='raid_go'){raidStartHost();return}
+  if(a==='raid_cancel'){raidQuit();return}
   if(a==='net_cancel'){netClose();closePanel();return}
   if(a.startsWith('intel_')){intelPanel(a.slice(6));return}
   if(a==='tab_storage'){storagePanel();return}
@@ -1367,6 +1603,7 @@ function frame(){
     else if(MODE==='trainsel')drawTrainSel(t);
     else if(MODE==='netlobby'||MODE==='coop')drawCoop(t);
     else if(MODE==='cbattle')drawCoopBattle(t);
+    else if(MODE==='raid'&&R?.team)drawRaid(t);
     else drawHome(t);
     ctx.restore();drawScreenUI(t);drawPopup(t);
   }
