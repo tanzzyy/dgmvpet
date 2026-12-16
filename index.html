@@ -275,7 +275,7 @@ function msg(t){MSG=t||''}
 function openPanel(html,closable=true){$('card').innerHTML=html+(closable?'<div class="btns"><button class="dark" data-p="close">Close</button></div>':'');$('panel').style.display='flex'}
 function closePanel(){$('panel').style.display='none'}
 // in a mode, its choices are drawn on the screen itself; the device buttons only work at home
-function setMode(m,buttons){MODE=m;MODEBTNS=m==='home'?[]:(buttons||[]).map(b=>({id:b[0],label:b[1],cls:b[2]||''}))}
+function setMode(m,buttons){if(m!==MODE)TM=null;MODE=m;MODEBTNS=m==='home'?[]:(buttons||[]).map(b=>({id:b[0],label:b[1],cls:b[2]||''}))}
 function hearts(n){return '♥'.repeat(n)+'♡'.repeat(4-n)}
 function needsAttn(p){if(!p||p.egg)return false;const sl=isSleep();return p.hunger===0||p.poop>=3||p.sick||p.injured||(sl&&p.lights)||p.final}
 function rrect(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.fill()}
@@ -600,53 +600,112 @@ async function pickOpp(stage,ctxName,zone){
   for(const f of shuffle(Object.keys(DB)).slice(0,20))if(await hasSprite(f))return f;
   return null;
 }
-function oppStats(zone,boss){const c=CAPS[S.pet.stage];const fr=(.12+zone*.16)*(boss?1.35:1);const o={};STATK.forEach(k=>o[k]=Math.max(1,Math.round(c*fr*rand(.75,1.25))));return o}
+// ---------- battle balance ----------
+// Enemies scale to you: their stat total is a share of yours (sometimes easier, sometimes tougher), spread by their attribute.
+const statSum=m=>STATK.reduce((a,k)=>a+(m[k]||0),0);
+function rollDiff(){const r=Math.random();return r<.15?{tag:'Easier',m:rand(.7,.85)}:r<.3?{tag:'Tough!',m:rand(1.15,1.3)}:{tag:'',m:rand(.88,1.05)}}
+function spreadStats(total,f){const at=attrOf(f),h=hashOf(f);
+  const w={pow:1,grd:1,spd:1,mnd:1};if(at==='Virus')w.pow=1.6;else if(at==='Vaccine')w.grd=1.6;else if(at==='Data'){w.spd=1.35;w.mnd=1.35}else w[STATK[h%4]]=1.3;
+  STATK.forEach(k=>w[k]*=rand(.85,1.15));const ws=statSum(w),o={};STATK.forEach(k=>o[k]=Math.max(1,Math.round(total*w[k]/ws)));return o}
+function oppStats(zone,boss,f){const d=rollDiff(),m=d.m*(1+.05*(zone||0))*(boss?1.3:1);
+  return{...spreadStats(Math.max(8,statSum(effStats(S.pet)))*m,f),lv:Math.max(1,Math.round((S.pet.lv||1)*d.m)),tag:boss?'Boss':d.tag}}
+// Attribute triangle: Vaccine > Virus > Data > Vaccine
+const ATTR_BEAT={Vaccine:'Virus',Virus:'Data',Data:'Vaccine'};
+const attrMult=(w,l)=>ATTR_BEAT[w]===l?1.3:ATTR_BEAT[l]===w?.85:1;
+// Fighting styles, fixed per Digimon
+const STYLES=['Aggressive','Defensive','Tricky','Balanced'];
+const styleOf=f=>STYLES[(hashOf(f)>>7)%4];
+const STYLE_TXT={Aggressive:'Attacks a lot',Defensive:'Guards, then strikes back with Special',Tricky:'Repeats a move, then switches',Balanced:'No clear pattern'};
+function aiPick(side){
+  const st=styleOf(side.f),M=['attack','guard','special'];let w;
+  if(st==='Aggressive')w=[.55,.15,.3];
+  else if(st==='Defensive')w=side.last==='guard'?[.2,.2,.6]:[.2,.55,.25];
+  else if(st==='Tricky'){if(side.last&&(side.rep||0)<2&&Math.random()<.7){side.rep=(side.rep||0)+1;return side.last}
+    const o=M.filter(x=>x!==side.last);side.rep=0;return side.last=pick(o)}
+  else w=[1/3,1/3,1/3];
+  const r=Math.random(),pk=r<w[0]?'attack':r<w[0]+w[1]?'guard':'special';side.rep=pk===side.last?(side.rep||0)+1:0;return side.last=pk;
+}
+const enemyTiming=()=>{const r=Math.random();return r<.2?'great':r<.75?'ok':'miss'};
+// Timing bar: after picking a move, tap in the gold zone. Speed widens the gold zone.
+const TM_Q={great:{atk:1.3,def:.5,txt:'GREAT!'},ok:{atk:1,def:1,txt:'OK'},miss:{atk:.8,def:1,txt:'Miss…'}};
+let TM=null;
+function startTiming(pk,done){
+  const prev=MODEBTNS.map(b=>[b.id,b.label,b.cls]),sp=eff(S.pet,'spd'),ref=CAPS[S.pet.stage]*.6+LEVEL_REQ[S.pet.stage===6?5:S.pet.stage]*LV_STAT*.5+10;
+  const sw=.05+.07*sp/(sp+ref);setMode(MODE,[['tm','TAP!','alt']]);
+  TM={pk,done,prev,t0:now(),c:rand(.35,.65),sw,ow:sw+.14};msg(PN[pk]+'! Tap when the marker is in the gold zone.');beep(700,.04);
+}
+const tmPos=t=>{const x=((t-TM.t0)/900)%2;return x<1?x:2-x};
+function tmStop(timeout){
+  if(!TM)return;const T0=TM,x=tmPos(now()),off=Math.abs(x-T0.c),q=timeout?'miss':off<=T0.sw?'great':off<=T0.ow?'ok':'miss';
+  TM=null;setMode(MODE,T0.prev);FX.push({k:'text',x:MODE==='cbattle'?75:85,txt:TM_Q[q].txt,t0:now(),dur:700});beep(q==='great'?1175:q==='ok'?784:300,.06);T0.done(q);
+}
+function drawTiming(t){
+  if(!TM)return;if(t-TM.t0>3200){tmStop(true);return}
+  const x0=30,w=260,y=112;rrect(x0-6,y-8,w+12,30,8,'rgba(0,0,0,.6)');
+  ctx.fillStyle='#555';ctx.fillRect(x0,y,w,14);ctx.fillStyle='#7fb3d5';ctx.fillRect(x0+(TM.c-TM.ow)*w,y,TM.ow*2*w,14);
+  ctx.fillStyle='#ffd34d';ctx.fillRect(x0+(TM.c-TM.sw)*w,y,TM.sw*2*w,14);
+  const mx=x0+tmPos(t)*w;ctx.fillStyle='#fff';ctx.fillRect(mx-2,y-5,4,24);
+}
 const maxHP=s=>Math.round(20+(s.pow+s.grd+s.spd+s.mnd)*.4);
 async function startBattle(ctxName,zone,boss){
   FX=[];
   const p=S.pet;msg('Finding an opponent…');
   const f=await pickOpp(p.stage,ctxName,zone);if(!f){msg('');toast('No opponent found');return}
-  const os=oppStats(zone,boss),ms=effStats(p);
+  const os=oppStats(zone,boss,f),ms=effStats(p),{lv:olv,tag}=os;delete os.lv;delete os.tag;
   B={ctx:ctxName,zone,boss,ph:'choose',t0:now(),
-     me:{f:p.folder,...ms,st:p.stage,bond:p.bond,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now()},
-     op:{f,...os,st:p.stage,bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f)},text:'',picks:null};
+     me:{f:p.folder,...ms,st:p.stage,bond:p.bond,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now(),attr:attrOf(p.folder),lv:p.lv||1},
+     op:{f,...os,st:stageIdx(f),bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f),lv:olv,tag},text:'',picks:null};
   getAnim(f,'idle');getAnim(f,'attack');getAnim(f,'faint');getAnim(p.folder,'attack');getAnim(p.folder,'faint');
   setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special']]);
-  msg((boss?'BOSS: ':'A wild ')+nameOf(f)+' appears!');beep(330,.15);
+  msg((boss?'BOSS: ':'A wild ')+nameOf(f)+' appears!'+(tag==='Tough!'?' It looks tough!':tag==='Easier'?' It looks weak.':''));beep(330,.15);
 }
-function cpuPick(attr){const w={Virus:[.5,.25,.25],Vaccine:[.25,.5,.25],Data:[.25,.25,.5]}[attr]||[1/3,1/3,1/3];const r=Math.random();return r<w[0]?'attack':r<w[0]+w[1]?'guard':'special'}
 // rules for one turn between side a and side b; returns winner side, winning pick, damage and note
-function resolve(A,Bc,pa,pb){
-  let w,wp,mult=1;
-  if(pa===pb){w=A.spd>Bc.spd?'a':Bc.spd>A.spd?'b':(Math.random()<.5?'a':'b');mult=.5;wp=pa}
-  else if(BEATS[pa]===pb){w='a';wp=pa}else{w='b';wp=pb}
-  const W=w==='a'?A:Bc,L=w==='a'?Bc:A;
-  let d=(6+W.pow*.6+(wp==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500);
-  let note='';
-  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4){d=0;note=' Dodged!'}
-  else if(Math.random()<W.mnd/(W.mnd+120)){d*=1.5;note=' Critical!'}
-  return{w,wp,d:d?Math.max(1,Math.round(d)):0,note};
+// one hit: Power (+Mind for Special) against Guard, attribute bonus, bond; Speed dodges, Mind crits
+function hitDmg(W,L,pk,mult,noRoll){let d=(6+W.pow*.6+(pk==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500)*attrMult(W.attr||attrOf(W.f),L.attr||attrOf(L.f)),note='';
+  if(noRoll)return{d:Math.max(1,Math.round(d)),note};
+  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4)return{d:0,note:'Dodge!'};if(Math.random()<W.mnd/(W.mnd+120)){d*=1.5;note='Critical!'}return{d:Math.max(1,Math.round(d)),note}}
+// rules for one turn: winner hits; same move = Clash, both take 30%. qa/qb are timing results.
+function resolve(A,Bc,pa,pb,qa='ok',qb='ok'){
+  if(pa===pb){let dB=hitDmg(A,Bc,pa,.3*TM_Q[qa].atk,true).d,dA=hitDmg(Bc,A,pb,.3*TM_Q[qb].atk,true).d;
+    if(dA>=A.hp&&dB>=Bc.hp){if(A.spd>=Bc.spd)dA=A.hp-1;else dB=Bc.hp-1}// both would faint: the faster one hangs on
+    return{res:'clash',wp:pa,dA,dB,note:''}}
+  const aw=BEATS[pa]===pb,W=aw?A:Bc,L=aw?Bc:A,h=hitDmg(W,L,aw?pa:pb,TM_Q[aw?qa:qb].atk*TM_Q[aw?qb:qa].def);
+  return{res:aw?'a':'b',wp:aw?pa:pb,dA:aw?0:h.d,dB:aw?h.d:0,note:h.note?' '+h.note:''};
 }
 // animates one resolved turn; onEnd(won) runs when someone faints
-function playTurn(winMe,wp,d,note,pk,op,onEnd){
-  const me=B.me,o=B.op,win=winMe?me:o,lose=winMe?o:me;
-  const why=pk===op?'Both chose '+PN[pk]+', the faster one strikes':PN[wp]+' beats '+PN[wp===pk?op:pk];
-  B.picks=[pk,op];B.ph='anim';win.anim='attack';win.at=now();
-  // effects: Guard winner flashes a shield; Special fires an energy ball; impact burst when the hit lands
-  const T=now(),wx=win===me?85:235,lx=win===me?235:85,col=ATTR_COL[attrOf(win.f)]||'#ffffff',crit=note===' Critical!';
+// animates one resolved turn (r from my side: res me|op|clash, dMe, dOp); onEnd(won) runs when someone faints
+function playTurn(r,pk,op,onEnd){
+  const me=B.me,o=B.op,T=now();B.picks=[pk,op];B.ph='anim';
+  if(r.res==='clash'){
+    me.anim=o.anim='attack';me.at=o.at=T;
+    if(pk==='guard'){FX.push({k:'shield',x:85,t0:T,dur:700});FX.push({k:'shield',x:235,t0:T,dur:700})}
+    if(pk==='special'){FX.push({k:'ball',x0:85,x1:160,c:ATTR_COL[attrOf(me.f)]||'#fff',t0:T+300,dur:450});FX.push({k:'ball',x0:235,x1:160,c:ATTR_COL[attrOf(o.f)]||'#fff',t0:T+300,dur:450})}
+    FX.push({k:'burst',x:160,c:'#fff3b0',big:true,t0:T+760,dur:450});FX.push({k:'text',x:160,txt:'CLASH!',t0:T+760,dur:700});FX.push({k:'shake',t0:T+760,dur:260});
+    msg('Both chose '+PN[pk]+'. Clash! Both take a little damage.');beep(500,.1);
+    setTimeout(()=>{if(!B)return;me.hp=Math.max(0,me.hp-r.dMe);o.hp=Math.max(0,o.hp-r.dOp);me.anim=o.anim='idle';me.at=o.at=now();
+      FX.push({k:'text',x:85,txt:'-'+r.dMe,t0:now(),dur:800});FX.push({k:'text',x:235,txt:'-'+r.dOp,t0:now(),dur:800});beep(120,.08,'square',.08);afterHit()},900);
+    return;
+  }
+  const winMe=r.res==='me',win=winMe?me:o,lose=winMe?o:me,wp=r.wp,d=winMe?r.dOp:r.dMe,note=r.note;win.anim='attack';win.at=T;
+  const why=PN[wp]+' beats '+PN[wp===pk?op:pk],am=attrMult(attrOf(win.f),attrOf(lose.f));
+  const wx=win===me?85:235,lx=win===me?235:85,col=ATTR_COL[attrOf(win.f)]||'#ffffff',crit=note===' Critical!';
   if(wp==='guard')FX.push({k:'shield',x:wx,t0:T,dur:700});
   if(wp==='special')FX.push({k:'ball',x0:wx,x1:lx,c:col,t0:T+300,dur:550});
   if(d)FX.push({k:'burst',x:lx,c:wp==='special'?col:'#fff3b0',big:crit,t0:T+880,dur:450});
   else FX.push({k:'ghost',who:lose,t0:T+820,dur:420});
   if(crit){FX.push({k:'shake',t0:T+880,dur:320});FX.push({k:'text',x:lx,txt:'CRITICAL!',t0:T+880,dur:700})}
-  msg('You: '+PN[pk]+' · Foe: '+PN[op]+' → '+why+'.'+note);beep(winMe?880:220,.1);
-  setTimeout(()=>{if(!B)return;lose.hp=Math.max(0,lose.hp-d);B.dmg={who:lose,n:d,t:now()};win.anim='idle';win.at=now();if(d)beep(120,.08,'square',.08);
-    if(lose.hp<=0){lose.anim='faint';lose.at=now();B.ph='end';setTimeout(()=>onEnd(lose===o),1600)}else{B.ph='choose';if(B.ctx==='pvp')NET&&(NET.myPick=null)}},900);
+  if(d&&am!==1)FX.push({k:'text',x:lx,txt:am>1?'Super effective!':'Not very effective',t0:T+1000,dur:800});
+  msg('You: '+PN[pk]+' · Foe: '+PN[op]+' → '+why+'.'+note+(am>1&&d?' Attribute advantage!':''));beep(winMe?880:220,.1);
+  setTimeout(()=>{if(!B)return;lose.hp=Math.max(0,lose.hp-d);B.dmg={who:lose,n:d,t:now()};win.anim='idle';win.at=now();if(d)beep(120,.08,'square',.08);afterHit()},900);
+  function afterHit(){
+    const dead=me.hp<=0?me:o.hp<=0?o:null;
+    if(dead){dead.anim='faint';dead.at=now();B.ph='end';setTimeout(()=>onEnd(dead===o),1600)}else{B.ph='choose';if(B.ctx==='pvp')NET&&(NET.myPick=null)}
+  }
 }
-function choose(pk){
+function choose(pk,q='ok'){
   if(!B||B.ph!=='choose')return;
-  const op=cpuPick(B.op.attr),r=resolve(B.me,B.op,pk,op);
-  playTurn(r.w==='a',r.wp,r.d,r.note,pk,op,endBattle);
+  const op=aiPick(B.op),r=resolve(B.me,B.op,pk,op,q,enemyTiming());
+  playTurn({res:r.res==='a'?'me':r.res==='b'?'op':'clash',wp:r.wp,dMe:r.dA,dOp:r.dB,note:r.note},pk,op,endBattle);
 }
 function endBattle(won){
   const b=B;B=null;const p=S.pet;p.battles++;
@@ -698,6 +757,13 @@ function drawBattle(t){
   const hp=(c,x,al)=>{ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,8,140,34);ctx.fillStyle='#fff';ctx.font='bold 11px system-ui';ctx.textAlign=al;ctx.fillText(nameOf(c.f)+'  '+c.hp+'/'+c.max,al==='left'?x+6:x+134,21);
     ctx.fillStyle='#444';ctx.fillRect(x+6,27,128,8);ctx.fillStyle=c.hp/c.max>.3?'#2ecc71':'#e74c3c';ctx.fillRect(x+6,27,128*c.hp/c.max,8)};
   hp(B.me,8,'left');hp(B.op,172,'right');ctx.textAlign='left';
+  const known=f=>(S.kills?.[f]||0)>=5||!!S.dex?.[f];
+  const sub=(txt,x,al,col)=>{ctx.font='bold 10px system-ui';const w=ctx.measureText(txt).width+10;const bx=al==='left'?x:x-w;rrect(bx,45,w,15,6,col);ctx.fillStyle='#fff';ctx.textAlign='left';ctx.fillText(txt,bx+5,56)};
+  if(B.ctx!=='pvp'){sub('Lv '+(B.me.lv||1)+' · '+(B.me.attr||'?'),8,'left','rgba(0,0,0,.45)');
+    const ot=['Lv '+B.op.lv,B.op.attr,known(B.op.f)?styleOf(B.op.f):null,B.op.tag||null].filter(Boolean).join(' · ');
+    sub(ot,312,'right',B.op.tag==='Tough!'||B.op.tag==='Boss'?'rgba(170,40,40,.85)':B.op.tag==='Easier'?'rgba(40,130,70,.85)':'rgba(0,0,0,.45)')}
+  else{sub(B.me.attr||'?',8,'left','rgba(0,0,0,.45)');sub(B.op.attr||'?',312,'right','rgba(0,0,0,.45)')}
+  drawTiming(t);
   if(B.dmg&&t-B.dmg.t<800){const x=B.dmg.who===B.me?85:235;ctx.font='bold 24px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';const s=B.dmg.n?'-'+B.dmg.n:'Miss';ctx.strokeText(s,x,90-(t-B.dmg.t)/30);ctx.fillStyle='#c0392b';ctx.fillText(s,x,90-(t-B.dmg.t)/30);ctx.textAlign='left'}
   if(B.ph==='end')bigText(B.me.hp>0?'WIN!':'LOSE',B.me.hp>0?'#1e8449':'#c0392b');
 }
@@ -831,7 +897,7 @@ function onNet(m){
   else if(m.t==='ready'){NET.ready[other]=true;if(m.mon)NET.friend=m.mon;if(NET.host)pvpCheckStart();else if(B?.ph==='lobby')msg('Your friend is ready.')}
   else if(m.t==='start'){pvpBegin()}
   else if(m.t==='locked'){if(B?.ph==='choose')msg(NET.myPick?'Both locked in…':'Your friend has chosen. Your move!')}
-  else if(m.t==='pick'){if(NET.host){NET.picks.g=m.pk;pvpTryResolve()}}
+  else if(m.t==='pick'){if(NET.host){NET.picks.g=m.pk;NET.qs={...NET.qs,g:TM_Q[m.q]?m.q:'ok'};pvpTryResolve()}}
   else if(m.t==='turn'){pvpApply(m.r)}
   else if(m.t==='leave'){netLost('Your friend left')}
   else if(m.t==='tolobby'){netLobby()}
@@ -839,26 +905,26 @@ function onNet(m){
   else if(m.t==='cready'){if(!C)return;NET.friend=m.mon||NET.friend;C.ready[other]=true;coopMsg();if(NET.host)coopTryStep()}
   else if(m.t==='cstep'){coopApplyStep(m.step,m.ev)}
   else if(m.t==='clocked'){if(!C)return;C.allyPick=m.pk;if(C.ph==='choose')msg(C.myPick?'Both locked in…':'Your friend picked '+PN[m.pk]+'. Match it for a combo, or pick differently to cover them.')}
-  else if(m.t==='cpick'){if(NET.host&&C){C.picks.g=m.pk;coopTryResolve()}}
+  else if(m.t==='cpick'){if(NET.host&&C){C.picks.g=m.pk;C.qs={...C.qs,g:TM_Q[m.q]?m.q:'ok'};coopTryResolve()}}
   else if(m.t==='cturn'){coopPlay(m.r)}
 }
 function pvpCheckStart(){if(NET.ready.h&&NET.ready.g){netSend({t:'start'});pvpBegin()}}
-function pvpAction(a){
+function pvpAction(a,q='ok'){
   if(a==='leave'){netSend({t:'leave'});netClose();B=null;setMode('home');msg('');return}
   if(a==='back'){if(B.ph!=='lobby')return;netSend({t:'tolobby'});netLobby();return}
   if(a==='ready'){if(B.ph!=='lobby'||NET.ready[NET.side])return;NET.ready[NET.side]=true;netSend({t:'ready',mon:myMon()});msg('Waiting for your friend to tap Ready…');if(NET.host)pvpCheckStart();return}
   if(B.ph!=='choose'||NET.myPick)return;
   NET.myPick=a;msg('You chose '+PN[a]+'. Waiting for your friend…');netSend({t:'locked'});
-  if(NET.host){NET.picks.h=a;pvpTryResolve()}else netSend({t:'pick',pk:a});
+  if(NET.host){NET.picks.h=a;NET.qs={...NET.qs,h:q};pvpTryResolve()}else netSend({t:'pick',pk:a,q});
 }
 function pvpTryResolve(){
   if(!(NET.picks.h&&NET.picks.g)||B.ph!=='choose')return;
-  const r=resolve(B.me,B.op,NET.picks.h,NET.picks.g),res={w:r.w==='a'?'h':'g',wp:r.wp,d:r.d,note:r.note,ph:NET.picks.h,pg:NET.picks.g};
-  NET.picks={};netSend({t:'turn',r:res});pvpApply(res);
+  const q=NET.qs||{},r=resolve(B.me,B.op,NET.picks.h,NET.picks.g,q.h||'ok',q.g||'ok'),res={res:r.res==='a'?'h':r.res==='b'?'g':'clash',wp:r.wp,dh:r.dA,dg:r.dB,note:r.note,ph:NET.picks.h,pg:NET.picks.g};
+  NET.picks={};NET.qs={};netSend({t:'turn',r:res});pvpApply(res);
 }
 function pvpApply(r){
-  if(!B||B.ctx!=='pvp')return;const mine=NET.side==='h'?r.ph:r.pg,theirs=NET.side==='h'?r.pg:r.ph;
-  playTurn(r.w===NET.side,r.wp,r.d,r.note,mine,theirs,pvpEnd);
+  if(!B||B.ctx!=='pvp')return;const h=NET.side==='h',mine=h?r.ph:r.pg,theirs=h?r.pg:r.ph;
+  playTurn({res:r.res==='clash'?'clash':r.res===NET.side?'me':'op',wp:r.wp,dMe:h?r.dh:r.dg,dOp:h?r.dg:r.dh,note:r.note},mine,theirs,pvpEnd);
 }
 // friend DNA: both Digimon have reached level and time, and finished one battle together → evolve back home
 function friendDnaNote(){
@@ -909,14 +975,15 @@ async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(
 async function makeEnemy(boss){
   let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
   const r=await pickByStage(st);if(!r)return null;
-  const c=CAPS[r.st],fr=(.12+C.zone*.16)*(boss?1.35:1),e={f:r.f,st:r.st,bond:50,boss};
-  STATK.forEach(k=>e[k]=Math.max(1,Math.round(c*fr*rand(.75,1.25))));e.max=e.hp=Math.round(maxHP(e)*COOP_HP*(boss?1.3:1));return e;
+  const d=rollDiff(),ref=(statSum(effStats(S.pet))+statSum(NET.friend))/2,up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;
+  const e={f:r.f,st:r.st,bond:50,boss,tag:boss?'Boss':d.tag,...spreadStats(Math.max(8,ref)*d.m*(1+.05*C.zone)*(boss?1.3:1)*up,r.f)};
+  e.max=e.hp=Math.round(maxHP(e)*COOP_HP);return e;
 }
 async function coopTryStep(){
   if(!C||!C.ready.h||!C.ready.g||C.busy)return;C.ready={};C.busy=true;
   const step=Math.min(10,C.step+1);let ev;
   if(step>=10)ev={type:'battle',boss:true};else{const r=Math.random();ev=r<.5?{type:'battle',boss:false}:r<.8?{type:'item',item:pick(['meat','chip','bandage'])}:{type:'none'}}
-  if(ev.type==='battle'){ev.enemy=await makeEnemy(ev.boss);if(!ev.enemy)ev={type:'none'};else{const ep=cpuPick(attrOf(ev.enemy.f));C.ep=ep;ev.hint=makeHint(ep,ev.enemy)}}
+  if(ev.type==='battle'){ev.enemy=await makeEnemy(ev.boss);if(!ev.enemy)ev={type:'none'};else{const ep=aiPick(ev.enemy);C.ep=ep;ev.hint=makeHint(ep,ev.enemy)}}
   netSend({t:'cstep',step,ev});coopApplyStep(step,ev);
 }
 function makeHint(ep,e){const avgM=(S.pet.mnd+NET.friend.mnd)/2,acc=.55+.3*avgM/(avgM+CAPS[e.st]*.5);return Math.random()<acc?ep:pick(['attack','guard','special'].filter(x=>x!==ep))}
@@ -936,27 +1003,25 @@ function coopBattleStart(ev){
   setMode('cbattle',[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]);
   msg((ev.boss?'BOSS: ':'A wild ')+nameOf(e.f)+' ('+STAGES[e.st]+') appears! Watch its hint.');beep(330,.15);
 }
-function coopPick(pk){
+function coopPick(pk,q='ok'){
   if(!C||C.ph!=='choose'||C.myPick)return;const mine=C.sides[NET.side];if(mine.hp<=0){toast('You are down. Your friend fights on!');return}
   C.myPick=pk;netSend({t:'clocked',pk});
   msg('You picked '+PN[pk]+'.'+(C.allyPick?(C.allyPick===pk?' Same as your friend: combo if it wins!':' Different from your friend.'):' Waiting for your friend…'));
-  if(NET.host){C.picks.h=pk;coopTryResolve()}else netSend({t:'cpick',pk});
+  if(NET.host){C.picks.h=pk;C.qs={...C.qs,h:q};coopTryResolve()}else netSend({t:'cpick',pk,q});
 }
-function hitDmg(W,L,pk,mult){let d=(6+W.pow*.6+(pk==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500),note='';
-  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4)return{d:0,note:'Dodge!'};if(Math.random()<W.mnd/(W.mnd+120)){d*=1.5;note='Critical!'}return{d:Math.max(1,Math.round(d)),note}}
 function coopTryResolve(){
   const sd=C.sides,alive=k=>sd[k].hp>0;
   if(C.ph!=='choose'||(alive('h')&&!C.picks.h)||(alive('g')&&!C.picks.g))return;
-  const E=sd.e,ep=C.ep,stunned=C.stun>0,pk=C.picks,res={},ev=[];
+  const E=sd.e,ep=C.ep,stunned=C.stun>0,pk=C.picks,res={},ev=[],q={h:'ok',g:'ok',...C.qs};C.qs={};
   for(const k of['h','g'])if(alive(k))res[k]=stunned?'win':BEATS[pk[k]]===ep?'win':BEATS[ep]===pk[k]?'lose':'tie';
   const combo=alive('h')&&alive('g')&&pk.h===pk.g&&res.h==='win'&&!stunned?pk.h:null;
   const cover=['h','g'].some(k=>res[k]==='win'&&pk[k]==='guard');
   for(const k of['h','g']){if(!res[k])continue;
-    if(res[k]==='win'||(res[k]==='tie'&&sd[k].spd>=E.spd)){const h=hitDmg(sd[k],E,pk[k],res[k]==='tie'?.5:(combo==='attack'||combo==='special'?1.25:1));ev.push({from:k,to:'e',pk:pk[k],...h})}}
+    if(res[k]==='win'||res[k]==='tie'){const h=hitDmg(sd[k],E,pk[k],(res[k]==='tie'?.3:(combo==='attack'||combo==='special'?1.25:1))*TM_Q[q[k]].atk,res[k]==='tie');ev.push({from:k,to:'e',pk:pk[k],...h,note:res[k]==='tie'?'Clash!':h.note})}}
   if(!stunned&&combo!=='guard')for(const k of['h','g']){if(!res[k])continue;
-    if(res[k]==='lose'||(res[k]==='tie'&&E.spd>sd[k].spd)){if(res[k]==='lose'&&cover)ev.push({from:'e',to:k,pk:ep,d:0,note:'Covered!'});else ev.push({from:'e',to:k,pk:ep,...hitDmg(E,sd[k],ep,res[k]==='tie'?.5:1)})}}
+    if(res[k]==='lose'||res[k]==='tie'){if(res[k]==='lose'&&cover)ev.push({from:'e',to:k,pk:ep,d:0,note:'Covered!'});else{const h=hitDmg(E,sd[k],ep,res[k]==='tie'?.3:TM_Q[q[k]].def,res[k]==='tie');ev.push({from:'e',to:k,pk:ep,...h,note:res[k]==='tie'?'Clash!':h.note})}}}
   const r={ev,combo,picks:{...pk},ep,stunned,stunNext:combo==='special'&&Math.random()<.6?1:0};
-  C.ep=cpuPick(E.attr);r.hint=r.stunNext?'stunned':makeHint(C.ep,E);
+  C.ep=aiPick(E);r.hint=r.stunNext?'stunned':makeHint(C.ep,E);
   netSend({t:'cturn',r});coopPlay(r);
 }
 const cx=k=>k==='e'?250:k===NET.side?75:142;
@@ -1016,7 +1081,10 @@ function drawCoopBattle(t){
   const bar=(c,x,y,w,label,al)=>{ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,y,w,26);ctx.fillStyle='#fff';ctx.font='bold 10px system-ui';ctx.textAlign=al;ctx.fillText(label+'  '+c.hp+'/'+c.max,al==='left'?x+5:x+w-5,y+11);
     ctx.fillStyle='#444';ctx.fillRect(x+5,y+16,w-10,6);ctx.fillStyle=c.hp/c.max>.3?'#2ecc71':'#e74c3c';ctx.fillRect(x+5,y+16,(w-10)*c.hp/c.max,6);ctx.textAlign='left'};
   bar(me,6,4,140,'You: '+nameOf(me.f),'left');bar(ally,6,33,140,'Friend: '+nameOf(ally.f),'left');bar(sd.e,174,4,140,(C.boss?'BOSS ':'')+nameOf(sd.e.f),'right');
-  if(C.ph==='choose'&&C.hint){const txt=C.hint==='stunned'?'Stunned!':HINT_TXT[C.hint];ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(250-w/2,40,w,20,8,'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,250,54);ctx.textAlign='left'}
+  {const kn=(S.kills?.[sd.e.f]||0)>=5||!!S.dex?.[sd.e.f],txt=[sd.e.attr,kn?styleOf(sd.e.f):null,sd.e.tag&&sd.e.tag!=='Boss'?sd.e.tag:null].filter(Boolean).join(' · ');
+   if(txt){ctx.font='bold 9px system-ui';const w=ctx.measureText(txt).width+10;rrect(314-w,32,w,13,5,sd.e.tag==='Tough!'?'rgba(170,40,40,.85)':'rgba(0,0,0,.45)');ctx.fillStyle='#fff';ctx.fillText(txt,319-w,42)}}
+  drawTiming(t);
+  if(C.ph==='choose'&&C.hint){const txt=C.hint==='stunned'?'Stunned!':HINT_TXT[C.hint];ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(250-w/2,50,w,20,8,'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,250,64);ctx.textAlign='left'}
   if(C.ph==='choose'&&C.allyPick){const txt='Picked '+PN[C.allyPick];ctx.font='bold 10px system-ui';const w=ctx.measureText(txt).width+12;rrect(142-w/2,64,w,17,7,'#ffd34d');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,142,76);ctx.textAlign='left'}
 }
 // ---------- panels ----------
@@ -1095,7 +1163,7 @@ function intelPanel(f){
     openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
      <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>`+
      row(n>=1||raised,'DNA Digivolve from (1 defeat)',pairs)+
-     row(n>=5||raised,'Key stat (5 defeats)','None. DNA needs no stats.')+
+     row(n>=5||raised,'Key stat & fighting style (5 defeats)','None. DNA needs no stats.<br>Style: <b>'+styleOf(f)+'</b> ('+STYLE_TXT[styleOf(f)]+')')+
      row(n>=10||raised,'Full requirements (10 defeats or raised)',`Raise one partner to its level and stage time${LEVEL_REQ[Math.max(0,st-1)]?' (Lv '+LEVEL_REQ[st-1]+')':''} with the other partner(s) in Storage. Or both friends bring a partner that is ready and finish one battle or co-op battle together.`));return}
   const fbFor=from.filter(x=>fallbackOf(x,nextCands(x,stageIdx(x)))===f);
   const stat=STATN[r.key]+' '+r.need+' or more';
@@ -1104,7 +1172,7 @@ function intelPanel(f){
    <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>
    ${st<=0?'<p>Hatches from a Digi-Egg.</p>':
      row(n>=1||raised,'Evolves from (1 defeat)',(from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+(dsrc.length?'<br>DNA: '+dsrc.map(g=>g.map(nameOf).map(esc).join(' + ')).join(' or '):''))+
-     row(n>=5||raised,'Key stat (5 defeats)',stat)+
+     row(n>=5||raised,'Key stat & fighting style (5 defeats)',stat+'<br>Style: <b>'+styleOf(f)+'</b> ('+STYLE_TXT[styleOf(f)]+')')+
      row(n>=10||raised,'Full requirements (10 defeats or raised)',full)}`);
 }
 const eggSvg=f=>{if(EGGS.complete&&EGGS.naturalWidth)return `<div class="eggart" style="background-position:${-eggDesign(f)*71}px 0;filter:hue-rotate(${eggTint(f)}deg)"></div>`;const L=eggLook(f);return `<svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${L.c1}" stroke="#3a2a20" stroke-width="3"/>${L.spots.map(([x,y,r])=>`<circle cx="${42+x}" cy="${98+y}" r="${r}" fill="${L.c2}"/>`).join('')}</svg>`};
@@ -1143,6 +1211,20 @@ function drawTrainSel(t){
     ctx.font='bold 11px system-ui';ctx.textAlign='right';const lbl=p[k]+'/'+c,tw=ctx.measureText(lbl).width+8;
     rrect(x+w-tw-6,y+6,tw,15,7,'rgba(10,14,24,.75)');ctx.fillStyle='#fff';ctx.fillText(lbl,x+w-10,y+17);ctx.textAlign='left';
     return{k,x,y:y+OY,w,h}});
+}
+// Save codes: JSON with decimals trimmed, deflate-compressed, URL-safe base64, starting with DV2. Old plain codes still load.
+async function packSave(o){
+  const js=JSON.stringify(o,function(k,v){return k==='stats'&&this&&this.pet?undefined:typeof v==='number'&&!Number.isInteger(v)?Math.round(v*10)/10:v});
+  if(!window.CompressionStream)return btoa(unescape(encodeURIComponent(js)));
+  const b=new Uint8Array(await new Response(new Blob([js]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  let bin='';for(let i=0;i<b.length;i+=8192)bin+=String.fromCharCode(...b.subarray(i,i+8192));
+  return 'DV2'+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function unpackSave(c){
+  c=String(c||'').replace(/\s/g,'');
+  if(!c.startsWith('DV2'))return JSON.parse(decodeURIComponent(escape(atob(c))));
+  const bin=atob(c.slice(3).replace(/-/g,'+').replace(/_/g,'/')),b=Uint8Array.from(bin,x=>x.charCodeAt(0));
+  return JSON.parse(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text());
 }
 function menuPanel(){
   openPanel(`<h2>Menu</h2>
@@ -1224,6 +1306,10 @@ function homeAction(a){
 function modeAction(m){
   if(MODE==='train'&&m==='quit'){G=null;setMode('home');msg('');return}
   if(MODE==='trainsel'&&m==='back'){setMode('home');msg('');return}
+  if(TM){if(m==='tm')tmStop();return}
+  const mv=['attack','guard','special'].includes(m);
+  if(mv&&MODE==='battle'&&B&&B.ph==='choose'&&!(B.ctx==='pvp'&&NET?.myPick)){startTiming(m,q=>{if(MODE==='battle'&&B&&B.ph==='choose')B.ctx==='pvp'?pvpAction(m,q):choose(m,q)});return}
+  if(mv&&MODE==='cbattle'&&C&&C.ph==='choose'&&!C.myPick&&C.sides?.[NET?.side]?.hp>0){startTiming(m,q=>{if(MODE==='cbattle'&&C)coopPick(m,q)});return}
   if(['netlobby','coop','cbattle'].includes(MODE))return netAction(m);
   if(MODE==='battle')return B&&B.ctx==='pvp'?pvpAction(m):choose(m);
   if(MODE==='adv'){if(m==='next')advNext();if(m==='leave'&&!A.busy){setMode('home');msg('');save()}}
@@ -1250,8 +1336,8 @@ function panelAction(a){
   if(a==='dl_all'){if(!navigator.onLine){toast('Connect to the internet to download');return}dlAll();return}
   if(a==='dl_stop'){DL.on=false;menuPanel();return}
   if(a==='install'){if(INSTALL){INSTALL.prompt();INSTALL.userChoice.finally(()=>{INSTALL=null;menuIfOpen()})}return}
-  if(a==='export'){const c=btoa(unescape(encodeURIComponent(JSON.stringify(S))));$('saveTxt').value=c;try{navigator.clipboard.writeText(c).then(()=>toast('Save code copied'),()=>{})}catch(e){}return}
-  if(a==='import'){try{const s=JSON.parse(decodeURIComponent(escape(atob($('saveTxt').value.trim()))));if(s.v!==1)throw 0;S=s;save();closePanel();setMode('home');toast('Save loaded');if(!S.pet)eggPanel()}catch(e){toast('That save code did not work')}return}
+  if(a==='export'){packSave(S).then(c=>{$('saveTxt').value=c;try{navigator.clipboard.writeText(c).then(()=>toast('Save code copied ('+c.length+' letters)'),()=>{})}catch(e){}});return}
+  if(a==='import'){unpackSave($('saveTxt').value).then(s=>{if(!s||s.v!==1)throw 0;S=s;save();closePanel();setMode('home');toast('Save loaded');if(!S.pet)eggPanel()}).catch(()=>toast('That save code did not work'));return}
   if(a==='reset'){$('card').querySelector('.btns:last-of-type').outerHTML='<p><b>Erase everything, including Storage?</b></p><div class="btns"><button data-p="reset2" class="dark">Yes, erase</button><button data-p="close">Cancel</button></div>';return}
   if(a==='reset2'){S=newState();save();closePanel();setMode('home');msg('');eggPanel()}
 }
