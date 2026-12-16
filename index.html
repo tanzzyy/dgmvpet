@@ -208,19 +208,19 @@ function idleRef(f){const a=getAnim(f,'idle');return a.frames[0]||a.first}
 async function preloadMon(f){if(!f)return;for(const a of['idle','attack','walking','faint']){const o=getAnim(f,a);while(!o.done)await new Promise(r=>setTimeout(r,60))}}
 async function hasSprite(f){if(f in HAS)return HAS[f];const b=await hostFor(f);return HAS[f]=!!(await loadImg(fpathB(b,f,'idle',0)))}
 function blob(cx,by,r){ctx.fillStyle='#8a8f9e';ctx.beginPath();ctx.ellipse(cx,by-r,r,r,0,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(cx-r*.4,by-r*1.2,r*.22,r*.3);ctx.fillRect(cx+r*.18,by-r*1.2,r*.22,r*.3)}
-function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1,fi){
+function drawMon(f,anim,cx,by,box,flip,t0,loop=true,alpha=1,fi,g=ctx){
   let a=getAnim(f,anim);if(!a.done&&anim!=='idle')a=getAnim(f,'idle');
   const fr=a.frames.length?a.frames:a.first?[a.first]:[];
   if(!fr.length){blob(cx,by,box*.3);return}
   let i=Math.floor((now()-t0)/62.5);i=loop?i%fr.length:Math.min(i,fr.length-1);
   if(typeof fi==='function')i=Math.max(0,Math.min(fi(fr.length),fr.length-1));
   const img=fr[i],ref=idleRef(f),b=ref?boundsOf(f,ref):null;
-  ctx.save();ctx.globalAlpha=alpha;ctx.translate(cx,by);if(flip)ctx.scale(-1,1);
+  g.save();g.globalAlpha=alpha;g.translate(cx,by);if(flip)g.scale(-1,1);
   if(b){// same scale and anchor for every animation: idle body fills the box, feet on the ground line
     const cw=b.x1-b.x0,ch=b.y1-b.y0,s=Math.min(box/ch,box*MAX_W/cw);
-    ctx.drawImage(img,-(b.x0+cw/2)*s,-b.y1*s,img.width*s,img.height*s);
-  }else{const s=Math.min(box/img.width,box/img.height),w=img.width*s,h=img.height*s;ctx.drawImage(img,-w/2,-h,w,h)}
-  ctx.restore();
+    g.drawImage(img,-(b.x0+cw/2)*s,-b.y1*s,img.width*s,img.height*s);
+  }else{const s=Math.min(box/img.width,box/img.height),w=img.width*s,h=img.height*s;g.drawImage(img,-w/2,-h,w,h)}
+  g.restore();
 }
 const MAX_W=1.15;// widest a Digimon may be, as a multiple of its height box
 function monHalfW(f,box){const ref=idleRef(f),b=ref?boundsOf(f,ref):null;if(!b)return box/2;const cw=b.x1-b.x0,ch=b.y1-b.y0;return cw*Math.min(box/ch,box*MAX_W/cw)/2}
@@ -355,16 +355,16 @@ async function evolve(){
     if(c.length){const fb=fallbackOf(p.folder,c),ok=c.filter(t=>t!==fb&&meets(p,t)).sort((a,b)=>reqOf(b).score-reqOf(a).score);target=ok[0]||fb}
   }
   if(!target){p.final=true;p.evolving=false;toast(nameOf(p.folder)+' reached its final form!');save();return}
-  getAnim(target,'idle');
+  getAnim(target,'idle');getAnim(target,'attack');
   evo={from:p.folder,to:target,t0:now()};MODE='evo';msg(dna?'DNA Digivolving…':'Digivolving…');
-  jingle([392,523,659,784,1046,1318],140);
+  jingle([392,523,659,784,1046,1318],140);setTimeout(()=>{if(evo){beep(1568,.15);beep(2093,.25)}},2900);
   setTimeout(()=>{
     if(used)for(const f of used){const i=S.storage.findIndex(x=>x.folder===f);if(i>=0)S.storage.splice(i,1)}
     p.folder=target;addDex(target);preloadMon(target);p.stage=Math.max(next,stageIdx(target));p.stageT=0;p.mistakes=0;p.battles=0;p.wins=0;
     p.evolving=false;evo=null;MODE='home';msg('');
     p.final=!nextCands(target,p.stage).length;
     toast((dna?'DNA Digivolved into ':'Digivolved into ')+nameOf(target)+'!'+(used?' ('+used.map(nameOf).join(', ')+' joined from Storage)':'')+(p.final?' Final form!':''));save();
-  },3200);
+  },EVO_MS);
 }
 
 // ---------- home scene ----------
@@ -446,14 +446,40 @@ function drawEgg(f,cx,by,s){
 }
 
 // ---------- evolution scene ----------
-function drawEvo(t){
-  const k=(t-evo.t0)/3200;
-  ctx.fillStyle=Math.floor(t/90)%2?'#ffffff':'#ffe9a8';ctx.fillRect(0,-OY,W,SH);
-  ctx.strokeStyle='rgba(255,170,40,.6)';ctx.lineWidth=4;
-  for(let i=0;i<10;i++){const a=i/10*6.28+t/300;ctx.beginPath();ctx.moveTo(160,140);ctx.lineTo(160+Math.cos(a)*220,140+Math.sin(a)*220);ctx.stroke()}
-  const showNew=k>.55||(k>.2&&Math.floor(t/(160-k*120))%2);
-  drawMon(showNew?evo.to:evo.from,'idle',160,205,showNew?130:100,flipFor(true),evo.t0,true,1);
+// evo.png: 12 frames of 135×150. Timeline (ms): fade to light 0–800 · rings gather while the silhouette flickers old/new 800–2900
+// · burst + flash 2900 · new form revealed in colour, roars, sparkles fade 3250–EVO_MS
+const EVO_MS=5200,EVOIMG=new Image();EVOIMG.src='evo.png';
+let OC=null,OCX=null;
+function silhouette(f,anim,cx,by,box,col,alpha,t0,loop=true){// the Digimon as a flat colour (white light)
+  if(!OC||OC.width!==cv.width||OC.height!==cv.height){OC=document.createElement('canvas');OC.width=cv.width;OC.height=cv.height;OCX=OC.getContext('2d')}
+  OCX.setTransform(1,0,0,1,0,0);OCX.clearRect(0,0,OC.width,OC.height);OCX.setTransform(ctx.getTransform());OCX.imageSmoothingEnabled=false;
+  drawMon(f,anim,cx,by,box,flipFor(true),t0,loop,1,undefined,OCX);
+  OCX.setTransform(1,0,0,1,0,0);OCX.globalCompositeOperation='source-in';OCX.fillStyle=col;OCX.fillRect(0,0,OC.width,OC.height);OCX.globalCompositeOperation='source-over';
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=alpha;ctx.drawImage(OC,0,0);ctx.restore();
 }
+function evoFrame(fr,cx,cy,h,alpha=1){if(!(EVOIMG.complete&&EVOIMG.naturalWidth))return;const w=h*135/150;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=false;ctx.drawImage(EVOIMG,fr*135,0,135,150,cx-w/2,cy-h/2,w,h);ctx.restore()}
+function drawEvo(t){
+  const ms=t-evo.t0,by=205,ob=100,nb=130,oc=by-ob*.5,nc=by-nb*.5,cx=160;
+  // dark sky with a glow that grows toward the burst
+  ctx.fillStyle='#0b1026';ctx.fillRect(0,-OY,W,SH);
+  const glow=ms<2900?Math.min(1,ms/2900):Math.max(.35,1-(ms-2900)/1500),gr=ctx.createRadialGradient(cx,oc,4,cx,oc,170);
+  gr.addColorStop(0,`rgba(255,226,140,${.75*glow})`);gr.addColorStop(.45,`rgba(255,170,60,${.3*glow})`);gr.addColorStop(1,'rgba(255,170,60,0)');ctx.fillStyle=gr;ctx.fillRect(0,-OY,W,SH);
+  for(let i=0;i<14;i++){const a=i*2.4+ms/700,r=60+((ms/6+i*37)%110);ctx.fillStyle=`rgba(255,235,170,${.5*glow})`;ctx.fillRect(cx+Math.cos(a)*r,oc+Math.sin(a)*r*.7,2,2)}
+  if(ms<800){// old form fades into light
+    drawMon(evo.from,'idle',cx,by,ob,flipFor(true),evo.t0,true,1);silhouette(evo.from,'idle',cx,by,ob,'#fff6d8',ms/800,evo.t0);
+  }else if(ms<2900){// flicker between the old and new shapes, faster and faster; rings gather around
+    const k=(ms-800)/2100,per=320-260*k,isNew=k>.25&&Math.floor((ms-800)/per)%2===1,sc=1+.06*Math.sin(ms/60)*k;
+    silhouette(isNew?evo.to:evo.from,'idle',cx,by,(isNew?nb:ob)*sc,'#fff6d8',1,evo.t0);
+    evoFrame(Math.min(7,Math.floor(k*8)),cx,isNew?nc:oc,120+40*k,.95);
+  }else{// burst, then the new form appears in colour
+    const r=ms-2900,at=getAnim(evo.to,'attack'),ad=at.done?at.frames.length*62.5:0,roar=r>350&&r-350<ad;
+    drawMon(evo.to,roar?'attack':'idle',cx,by,nb,flipFor(true),roar?evo.t0+3250:evo.t0,!roar,1);
+    if(r<900)silhouette(evo.to,roar?'attack':'idle',cx,by,nb,'#ffffff',1-r/900,roar?evo.t0+3250:evo.t0,!roar);
+    if(r<350)evoFrame(8,cx,nc,175);else evoFrame(Math.min(11,9+Math.floor((r-350)/300)),cx,nc,170,Math.max(0,1-(r-1250)/500));
+    if(r<600){ctx.fillStyle=`rgba(255,255,255,${1-r/600})`;ctx.fillRect(0,-OY,W,SH)}
+  }
+}
+
 
 // ---------- training mini-games ----------
 let G=null;
