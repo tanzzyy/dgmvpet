@@ -975,7 +975,7 @@ async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(
 async function makeEnemy(boss){
   let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
   const r=await pickByStage(st);if(!r)return null;
-  const d=rollDiff(),ref=(statSum(effStats(S.pet))+statSum(NET.friend))/2,up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;
+  const d=rollDiff(),ref=Math.max(statSum(effStats(S.pet)),statSum(NET.friend))// scaled to the stronger player,up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;
   const e={f:r.f,st:r.st,bond:50,boss,tag:boss?'Boss':d.tag,...spreadStats(Math.max(8,ref)*d.m*(1+.05*C.zone)*(boss?1.3:1)*up,r.f)};
   e.max=e.hp=Math.round(maxHP(e)*COOP_HP);return e;
 }
