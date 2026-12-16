@@ -686,7 +686,7 @@ function enterAdv(){setMode('adv',[['next','Next step','alt'],['leave','Leave','
 function advNext(){
   if(A.busy)return;const p=S.pet;
   if(p.injured){toast('Injured! Leave and give Medicine');return}
-  if(p.hunger<1){toast('Too hungry to go on. Leave and feed it');return}
+  if(p.hunger<1){toast('Too hungry to go on. Tap Feed to eat');return}
   A.busy=true;A.walkT=now()+900;msg('Walking…');beep(520,.05);
   setTimeout(()=>{
     S.adv.step=Math.min(10,S.adv.step+1);if(S.adv.step%3===0)p.hunger=Math.max(0,p.hunger-1);
@@ -867,7 +867,7 @@ function coopMsg(){if(!C)return;const o=otherSide();msg(`${ZONES[C.zone].n} · s
 function coopReady(){
   if(!C||C.busy||C.ready[NET.side])return;const p=S.pet;
   if(p.injured){toast('Injured! Leave and give Medicine first');return}
-  if(p.hunger<1){toast('Too hungry to go on. Feed it first');return}
+  if(p.hunger<1){toast('Too hungry to go on. Tap Feed for a quick snack');return}
   C.ready[NET.side]=true;netSend({t:'cready',mon:myMon()});coopMsg();if(NET.host)coopTryStep();
 }
 async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===s0&&ZONE_OF[f]===C.zone)).slice(0,10))if(await hasSprite(f))return{f,st:s0}}for(let s0=st;s0>=0;s0--){for(const f of shuffle(Object.keys(DB).filter(f=>stageIdx(f)===s0)).slice(0,10))if(await hasSprite(f))return{f,st:s0}}return null}
@@ -1039,9 +1039,9 @@ function intelPanel(f){
   openPanel(`<div class="btns" style="margin:0 0 6px"><button data-p="tab_dex">← Digidex</button></div><h2>${known?esc(nameOf(f)):'???'}</h2>
    <div class="kv"><b>Stage</b><span>${esc(STAGES[st]||'')}</span><b>Defeated</b><span>${n}×</span>${known?`<b>Attribute</b><span>${esc(attrOf(f))}</span><b>Zone</b><span>${ZONES[ZONE_OF[f]]?.n||'-'}</span>`:''}</div>
    ${st<=0?'<p>Hatches from a Digi-Egg.</p>':
-     row(n>=1,'Evolves from (1 defeat)',from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+
-     row(n>=5,'Key stat (5 defeats)',stat)+
-     row(n>=10,'Full requirements (10 defeats)',full)}`);
+     row(n>=1||raised,'Evolves from (1 defeat)',from.length?from.map(nameOf).map(esc).join(', '):'Unknown')+
+     row(n>=5||raised,'Key stat (5 defeats)',stat)+
+     row(n>=10||raised,'Full requirements (10 defeats or raised)',full)}`);
 }
 const eggSvg=f=>{if(EGGS.complete&&EGGS.naturalWidth)return `<div class="eggart" style="background-position:${-eggDesign(f)*71}px 0;filter:hue-rotate(${eggTint(f)}deg)"></div>`;const L=eggLook(f);return `<svg class="egg" viewBox="0 0 84 104"><ellipse cx="42" cy="56" rx="32" ry="42" fill="${L.c1}" stroke="#3a2a20" stroke-width="3"/>${L.spots.map(([x,y,r])=>`<circle cx="${42+x}" cy="${98+y}" r="${r}" fill="${L.c2}"/>`).join('')}</svg>`};
 async function eggPanel(){
@@ -1092,7 +1092,7 @@ function menuPanel(){
 document.addEventListener('click',e=>{
   wake();
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.a){if(MODE!=='home'&&d.a!=='menu'&&d.a!=='storage'&&!(MODE==='netlobby'&&['med','status','feed'].includes(d.a)))return;beep(1200,.03);homeAction(d.a)}
+  if(d.a){if(MODE!=='home'&&d.a!=='menu'&&d.a!=='storage'&&!(MODE==='netlobby'&&['med','status','feed'].includes(d.a))&&!((MODE==='adv'||MODE==='coop')&&d.a==='feed'))return;beep(1200,.03);homeAction(d.a)}
   else if(d.m)modeAction(d.m);
   else if(d.egg){S.pet=newPet(d.egg);S.eggs=null;closePanel();save();toast('The egg will hatch in about a minute')}
   else if(d.quiz){const[i,k,prev]=d.quiz.split(':');quizPanel(+i+1,[...(prev||'')].map(Number).concat(+k))}
@@ -1101,6 +1101,8 @@ document.addEventListener('click',e=>{
   else if(d.p)panelAction(d.p);
 });
 function homeAction(a){
+  if(a==='feed'&&MODE==='adv'){if(A.busy)return;setMode('home');msg('');save();feedNow();toast('Back home to eat. Your '+ZONES[S.adv.zone].n+' progress is kept.');return}
+  if(a==='feed'&&MODE==='coop'){const p=S.pet;if(C?.busy)return;if(p.hunger>=4){toast('It is full');return}p.hunger++;p.weight++;beep(660);setTimeout(()=>beep(880),120);toast('A quick snack! Hunger +1');save();return}
   if(POP){POP=null;if(a==='battle'||a==='adv')return}
   const p=S.pet;
   if(a==='menu')return menuPanel();
