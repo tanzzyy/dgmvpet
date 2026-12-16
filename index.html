@@ -627,23 +627,30 @@ function aiPick(side){
 }
 const enemyTiming=()=>{const r=Math.random();return r<.2?'great':r<.75?'ok':'miss'};
 // Timing bar: after picking a move, tap in the gold zone. Speed widens the gold zone.
-const TM_Q={great:{atk:1.3,def:.5,txt:'GREAT!'},ok:{atk:1,def:1,txt:'OK'},miss:{atk:.8,def:1,txt:'Miss…'}};
+const TM_Q={crit:{atk:1.6,def:.5,txt:'CRITICAL!'},great:{atk:1.3,def:.5,txt:'GREAT!'},ok:{atk:1,def:1,txt:'OK'},miss:{atk:.8,def:1,txt:'Miss…'}};
+// Mind compared with what's normal for the stage: 0 → 1, never quite reaching 1, so more Mind always helps a little
+const stageRef=st=>CAPS[st]*.6+LEVEL_REQ[st===6?5:st]*LV_STAT*.5+10;
+const mindFrac=(m,st)=>m/(m+stageRef(st));
+// Critical stripe (bullseye in the gold zone): 1% of the bar wide with no Mind, approaching 6%. A crit replaces the gold bonus: ×1.6 rising toward ×2.0 with Mind.
+const critMul=side=>1.6+.4*mindFrac(side.mnd||0,side.st??S.pet.stage);
+const qAtk=(q,side)=>q==='crit'?critMul(side):TM_Q[q].atk;
 let TM=null;
 function startTiming(pk,done){
   const prev=MODEBTNS.map(b=>[b.id,b.label,b.cls]),sp=eff(S.pet,'spd'),ref=CAPS[S.pet.stage]*.6+LEVEL_REQ[S.pet.stage===6?5:S.pet.stage]*LV_STAT*.5+10;
-  const sw=.05+.07*sp/(sp+ref);setMode(MODE,[['tm','TAP!','alt']]);
-  TM={pk,done,prev,t0:now(),c:rand(.35,.65),sw,ow:sw+.14};msg(PN[pk]+'! Tap when the marker is in the gold zone.');beep(700,.04);
+  const sw=.05+.07*sp/(sp+ref),cw=.005+.025*mindFrac(eff(S.pet,'mnd'),S.pet.stage);setMode(MODE,[['tm','TAP!','alt']]);
+  TM={pk,done,prev,t0:now(),c:rand(.35,.65),sw,cw,ow:sw+.14};msg(PN[pk]+'! Tap when the marker is in the gold zone.');beep(700,.04);
 }
 const tmPos=t=>{const x=((t-TM.t0)/900)%2;return x<1?x:2-x};
 function tmStop(timeout){
-  if(!TM)return;const T0=TM,x=tmPos(now()),off=Math.abs(x-T0.c),q=timeout?'miss':off<=T0.sw?'great':off<=T0.ow?'ok':'miss';
-  TM=null;setMode(MODE,T0.prev);FX.push({k:'text',x:MODE==='raid'&&R?R_POS[R.me][0]:MODE==='cbattle'?75:85,...(MODE==='raid'&&R?{y:R_POS[R.me][1]-50}:{}),txt:TM_Q[q].txt,t0:now(),dur:700});beep(q==='great'?1175:q==='ok'?784:300,.06);T0.done(q);
+  if(!TM)return;const T0=TM,x=tmPos(now()),off=Math.abs(x-T0.c),q=timeout?'miss':off<=T0.cw?'crit':off<=T0.sw?'great':off<=T0.ow?'ok':'miss';
+  TM=null;setMode(MODE,T0.prev);FX.push({k:'text',x:MODE==='raid'&&R?R_POS[R.me][0]:MODE==='cbattle'?75:85,...(MODE==='raid'&&R?{y:R_POS[R.me][1]-50}:{}),txt:TM_Q[q].txt,t0:now(),dur:700});beep(q==='crit'?1568:q==='great'?1175:q==='ok'?784:300,.06);T0.done(q);
 }
 function drawTiming(t){
   if(!TM)return;if(t-TM.t0>3200){tmStop(true);return}
   const x0=30,w=260,y=112;rrect(x0-6,y-8,w+12,30,8,'rgba(0,0,0,.6)');
   ctx.fillStyle='#555';ctx.fillRect(x0,y,w,14);ctx.fillStyle='#7fb3d5';ctx.fillRect(x0+(TM.c-TM.ow)*w,y,TM.ow*2*w,14);
   ctx.fillStyle='#ffd34d';ctx.fillRect(x0+(TM.c-TM.sw)*w,y,TM.sw*2*w,14);
+  const cwp=Math.max(2,TM.cw*2*w);ctx.fillStyle='#e8322e';ctx.fillRect(x0+TM.c*w-cwp/2,y,cwp,14);
   const mx=x0+tmPos(t)*w;ctx.fillStyle='#fff';ctx.fillRect(mx-2,y-5,4,24);
 }
 const maxHP=s=>Math.round(20+(s.pow+s.grd+s.spd+s.mnd)*.4);
@@ -654,22 +661,22 @@ async function startBattle(ctxName,zone,boss){
   const os=oppStats(zone,boss,f),ms=effStats(p),{lv:olv,tag}=os;delete os.lv;delete os.tag;
   B={ctx:ctxName,zone,boss,ph:'choose',t0:now(),
      me:{f:p.folder,...ms,st:p.stage,bond:p.bond,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now(),attr:attrOf(p.folder),lv:p.lv||1},
-     op:{f,...os,st:stageIdx(f),bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f),lv:olv,tag},text:'',picks:null};
+     op:{f,...os,cpu:true,st:stageIdx(f),bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f),lv:olv,tag},text:'',picks:null};
   getAnim(f,'idle');getAnim(f,'attack');getAnim(f,'faint');getAnim(p.folder,'attack');getAnim(p.folder,'faint');
   setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special']]);
   msg((boss?'BOSS: ':'A wild ')+nameOf(f)+' appears!'+(tag==='Tough!'?' It looks tough!':tag==='Easier'?' It looks weak.':''));beep(330,.15);
 }
 // rules for one turn between side a and side b; returns winner side, winning pick, damage and note
 // one hit: Power (+Mind for Special) against Guard, attribute bonus, bond; Speed dodges, Mind crits
-function hitDmg(W,L,pk,mult,noRoll){let d=(6+W.pow*.6+(pk==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500)*attrMult(W.attr||attrOf(W.f),L.attr||attrOf(L.f)),note='';
+function hitDmg(W,L,pk,mult,noRoll,crit){let d=(6+W.pow*.6+(pk==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500)*attrMult(W.attr||attrOf(W.f),L.attr||attrOf(L.f)),note='';
   if(noRoll)return{d:Math.max(1,Math.round(d)),note};
-  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4)return{d:0,note:'Dodge!'};if(Math.random()<W.mnd/(W.mnd+120)){d*=1.5;note='Critical!'}return{d:Math.max(1,Math.round(d)),note}}
+  if(Math.random()<L.spd/(L.spd+W.spd+60)*.4)return{d:0,note:'Dodge!'};if(crit)note='Critical!';else if(W.cpu&&Math.random()<Math.min(.2,W.mnd/(W.mnd+120))){d*=1.5;note='Critical!'}return{d:Math.max(1,Math.round(d)),note}}
 // rules for one turn: winner hits; same move = Clash, both take 30%. qa/qb are timing results.
 function resolve(A,Bc,pa,pb,qa='ok',qb='ok'){
-  if(pa===pb){let dB=hitDmg(A,Bc,pa,.3*TM_Q[qa].atk,true).d,dA=hitDmg(Bc,A,pb,.3*TM_Q[qb].atk,true).d;
+  if(pa===pb){let dB=hitDmg(A,Bc,pa,.3*qAtk(qa,A),true).d,dA=hitDmg(Bc,A,pb,.3*qAtk(qb,Bc),true).d;
     if(dA>=A.hp&&dB>=Bc.hp){if(A.spd>=Bc.spd)dA=A.hp-1;else dB=Bc.hp-1}// both would faint: the faster one hangs on
     return{res:'clash',wp:pa,dA,dB,note:''}}
-  const aw=BEATS[pa]===pb,W=aw?A:Bc,L=aw?Bc:A,h=hitDmg(W,L,aw?pa:pb,TM_Q[aw?qa:qb].atk*TM_Q[aw?qb:qa].def);
+  const aw=BEATS[pa]===pb,W=aw?A:Bc,L=aw?Bc:A,h=hitDmg(W,L,aw?pa:pb,qAtk(aw?qa:qb,W)*TM_Q[aw?qb:qa].def,false,(aw?qa:qb)==='crit');
   return{res:aw?'a':'b',wp:aw?pa:pb,dA:aw?0:h.d,dB:aw?h.d:0,note:h.note?' '+h.note:''};
 }
 // animates one resolved turn; onEnd(won) runs when someone faints
@@ -859,7 +866,7 @@ function raidMarkGone(i){const p=R?.team?.[i];if(p){p.gone=true;p.hp=0;p.anim='f
 // ---- host: build the boss ----
 async function raidStartHost(){
   if(!R?.host||R.members.length<2)return;const bb=await raidBossOfWeek();if(!bb){toast('Raid boss sprites are not available');return}
-  const n=R.members.length,top=Math.max(...R.members.map(statSum)),boss={f:bb.f,ult:bb.ult,...spreadStats(Math.max(40,top)*1.3,bb.f),bond:60,st:stageIdx(bb.f)};
+  const n=R.members.length,top=Math.max(...R.members.map(statSum)),boss={f:bb.f,ult:bb.ult,cpu:true,...spreadStats(Math.max(40,top)*1.3,bb.f),bond:60,st:stageIdx(bb.f)};
   // HP aimed at ~13 turns: about half the team lands a hit each turn
   const avg=R.members.reduce((a,m)=>a+(6+m.pow*.6+.3*m.mnd*.6)*60/(60+boss.grd),0)/n;
   boss.max=boss.hp=Math.round(13*(.55*n)*avg*1.15);
@@ -926,17 +933,17 @@ function raidTryResolve(force){
   alive.forEach(i=>{if(!R.picks[i]){R.picks[i]='guard';R.qs[i]='miss'}});
   const E=R.boss,pk=R.picks,ev=[],cheer=1+.1*Object.keys(R.cheers).length,phaseMul=R.phase===3?1.3:R.phase===2?1.15:1;
   let hit=0;const winners=[];
-  if(it.kind==='stun'){alive.forEach(i=>{const h=hitDmg(R.team[i],E,pk[i],1.5*cheer*TM_Q[R.qs[i]].atk);ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d})}
+  if(it.kind==='stun'){alive.forEach(i=>{const h=hitDmg(R.team[i],E,pk[i],1.5*cheer*qAtk(R.qs[i],R.team[i]),false,R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d})}
   else if(it.kind==='charge'){// boss is busy charging: every Attack/Special lands, Guard does nothing
-    alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*TM_Q[R.qs[i]].atk);ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}})}
+    alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*qAtk(R.qs[i],R.team[i]),false,R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}})}
   else if(it.kind==='ult'){
     const guards=alive.filter(i=>pk[i]==='guard'),shield=guards.length>=Math.ceil(alive.length/2);
-    alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*TM_Q[R.qs[i]].atk);ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}});
+    alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*qAtk(R.qs[i],R.team[i]),false,R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}});
     alive.forEach(i=>{const g=pk[i]==='guard',m=2.2*phaseMul*(g?(R.qs[i]==='great'?.1:.3):1)*(shield?.5:1);ev.push({from:'b',to:i,pk:'special',...hitDmg(E,R.team[i],'special',m,true),note:shield?'Team Shield!':g?'Guarded':''})});
   } else {
     const bp=it.pk,res={};alive.forEach(i=>res[i]=BEATS[pk[i]]===bp?'win':BEATS[bp]===pk[i]?'lose':'tie');
     const cover=alive.some(i=>res[i]==='win'&&pk[i]==='guard');
-    alive.forEach(i=>{if(res[i]==='win'||res[i]==='tie'){const h=hitDmg(R.team[i],E,pk[i],(res[i]==='tie'?.3:1)*cheer*TM_Q[R.qs[i]].atk,res[i]==='tie');ev.push({from:i,to:'b',pk:pk[i],...h,note:res[i]==='tie'?'Clash!':h.note});hit+=h.d;if(res[i]==='win')winners.push(i)}});
+    alive.forEach(i=>{if(res[i]==='win'||res[i]==='tie'){const h=hitDmg(R.team[i],E,pk[i],(res[i]==='tie'?.3:1)*cheer*qAtk(R.qs[i],R.team[i]),res[i]==='tie',R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h,note:res[i]==='tie'?'Clash!':h.note});hit+=h.d;if(res[i]==='win')winners.push(i)}});
     alive.forEach(i=>{
       const hitMe=bp==='special'?res[i]!=='win':bp==='attack'?i===it.tgt&&res[i]!=='win':res[i]==='lose';// Guard counters players who lost to it
       if(!hitMe)return;if(bp==='attack'&&cover&&res[i]==='lose'){ev.push({from:'b',to:i,pk:bp,d:0,note:'Covered!'});return}
@@ -1220,7 +1227,7 @@ async function makeEnemy(boss){
   let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
   const r=await pickByStage(st);if(!r)return null;
   const d=rollDiff(),ref=Math.max(statSum(effStats(S.pet)),statSum(NET.friend))// scaled to the stronger player,up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;
-  const e={f:r.f,st:r.st,bond:50,boss,tag:boss?'Boss':d.tag,...spreadStats(Math.max(8,ref)*d.m*(1+.05*C.zone)*(boss?1.3:1)*up,r.f)};
+  const e={f:r.f,st:r.st,bond:50,boss,cpu:true,tag:boss?'Boss':d.tag,...spreadStats(Math.max(8,ref)*d.m*(1+.05*C.zone)*(boss?1.3:1)*up,r.f)};
   e.max=e.hp=Math.round(maxHP(e)*COOP_HP);return e;
 }
 async function coopTryStep(){
@@ -1261,7 +1268,7 @@ function coopTryResolve(){
   const combo=alive('h')&&alive('g')&&pk.h===pk.g&&res.h==='win'&&!stunned?pk.h:null;
   const cover=['h','g'].some(k=>res[k]==='win'&&pk[k]==='guard');
   for(const k of['h','g']){if(!res[k])continue;
-    if(res[k]==='win'||res[k]==='tie'){const h=hitDmg(sd[k],E,pk[k],(res[k]==='tie'?.3:(combo==='attack'||combo==='special'?1.25:1))*TM_Q[q[k]].atk,res[k]==='tie');ev.push({from:k,to:'e',pk:pk[k],...h,note:res[k]==='tie'?'Clash!':h.note})}}
+    if(res[k]==='win'||res[k]==='tie'){const h=hitDmg(sd[k],E,pk[k],(res[k]==='tie'?.3:(combo==='attack'||combo==='special'?1.25:1))*qAtk(q[k],sd[k]),res[k]==='tie',q[k]==='crit');ev.push({from:k,to:'e',pk:pk[k],...h,note:res[k]==='tie'?'Clash!':h.note})}}
   if(!stunned&&combo!=='guard')for(const k of['h','g']){if(!res[k])continue;
     if(res[k]==='lose'||res[k]==='tie'){if(res[k]==='lose'&&cover)ev.push({from:'e',to:k,pk:ep,d:0,note:'Covered!'});else{const h=hitDmg(E,sd[k],ep,res[k]==='tie'?.3:TM_Q[q[k]].def,res[k]==='tie');ev.push({from:'e',to:k,pk:ep,...h,note:res[k]==='tie'?'Clash!':h.note})}}}
   const r={ev,combo,picks:{...pk},ep,stunned,stunNext:combo==='special'&&Math.random()<.6?1:0};
@@ -1348,7 +1355,7 @@ function statusPanel(){
    <b>Hunger</b><span>${hearts(p.hunger)}</span><b>Weight</b><span>${p.weight} g</span><b>Age</b><span>${days} days</span>
    <b>Care mistakes</b><span>${p.mistakes} (this stage)</span><b>Battles</b><span>${p.wins}/${p.battles} won (this stage)</span>
    <b>Level</b><span>Lv ${p.lv||1} · ${p.exp||0}/${expNeed(p.lv||1)} EXP</span><b>Next</b><span>${p.final?'Final form':(p.stageT>=STAGE_DUR[p.stage]?'Time reached':'Time: '+fmt(STAGE_DUR[p.stage]-p.stageT)+' left')+(LEVEL_REQ[p.stage]?' · Level '+(p.lv||1)+'/'+LEVEL_REQ[p.stage]:'')}</span></div>
-   ${dnaRow(p)}${bars}<p style="font-size:14px;opacity:.8">${esc(en(e.description))}</p>
+   ${dnaRow(p)}${bars}
    ${p.final?'<div class="btns"><button class="alt" data-p="store">Send to Storage &amp; get a new egg</button></div>':isDnaPartner(p.folder)?'<div class="btns"><button class="alt" data-p="storeask">Store as DNA partner &amp; get a new egg</button></div>':''}`);
 }
 function fmt(s){s=Math.max(0,s/S.speed);if(s<90)return Math.ceil(s)+'s';if(s<5400)return Math.round(s/60)+' min';if(s<172800)return (s/3600).toFixed(1)+' h';return (s/86400).toFixed(1)+' days'}
