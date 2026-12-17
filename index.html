@@ -268,14 +268,14 @@ function advance(dtReal){
 }
 
 // ---------- UI basics ----------
-let MODE='home',toastT=0;
+let MODE='home',toastT=0,MG=null;// MG: running mini-game
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>e.style.display='none',2200)}
 let MSG='',MODEBTNS=[],pressed={id:'',t:0};
 function msg(t){MSG=t||''}
 function openPanel(html,closable=true){$('card').innerHTML=html+(closable?'<div class="btns"><button class="dark" data-p="close">Close</button></div>':'');$('panel').style.display='flex'}
 function closePanel(){$('panel').style.display='none'}
 // in a mode, its choices are drawn on the screen itself; the device buttons only work at home
-function setMode(m,buttons){if(m!==MODE)TM=null;MODE=m;MODEBTNS=m==='home'?[]:(buttons||[]).map(b=>({id:b[0],label:b[1],cls:b[2]||''}))}
+function setMode(m,buttons){if(m!==MODE){TM=null;if(m!=='mini')MG=null}MODE=m;MODEBTNS=m==='home'?[]:(buttons||[]).map(b=>({id:b[0],label:b[1],cls:b[2]||''}))}
 function hearts(n){return '♥'.repeat(n)+'♡'.repeat(4-n)}
 function needsAttn(p){if(!p||p.egg)return false;const sl=isSleep();return p.hunger===0||p.poop>=3||p.sick||p.injured||(sl&&p.lights)||p.final}
 function rrect(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.fill()}
@@ -1084,6 +1084,214 @@ function drawRaid(t){
   if(R.ph==='end')bigText(E.hp<=0?'CLEARED!':'FAILED',E.hp<=0?'#1e8449':'#c0392b');
 }
 
+// ---------- Forest mini-games (adventure steps) ----------
+// Solo: Fruit Catch, Bug Patrol, Hide and Seek. Co-op (no talking needed): Shake the Tree, Log Balance.
+// Winning gives EXP plus a themed bonus; losing still moves on, with no reward. Art is placeholder shapes for now.
+const MINI_ZONE=0,MINI_CHANCE=.25,MINI_READY=1500;// 1.5 s "Ready…" before input counts
+const LANES=[90,160,230],HOLES=[[80,112],[160,92],[240,112]],BUSH_X=[80,160,240];
+function miniStart(kind,opts,onDone){
+  const def=MINIS[kind];FX=[];MG={kind,def,t0:now(),live:false,over:false,onDone,res:null,g:null};MG.g=def.init(opts||{});
+  setMode('mini',def.btns(MG.g));msg(def.intro);beep(660,.08);
+}
+function miniFinish(won,note){
+  if(!MG||MG.over)return;MG.over=true;MG.res={won,t:now(),note:note||''};jingle(won?[659,784,1046]:[392,330],110);
+  setTimeout(()=>{if(!MG)return;const m=MG;MG=null;m.onDone(won)},1500);
+}
+function miniAction(m){if(!MG||MG.over)return;if(m==='leave'&&C){if(confirm('Leave the co-op run?'))netAction('leave');return}if(!MG.live)return;MG.def.btn?.(MG.g,m)}
+function miniTap(x,y){if(MG&&MG.live&&!MG.over)MG.def.tap?.(MG.g,x,y)}
+function miniRelease(){if(MG)MG.def.release?.(MG.g)}
+const fruitArt=(x,y,r,kind)=>{const c=kind==='gold'?'#ffd34d':kind==='rot'?'#7a5a3a':'#e8413a';ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(x+2,y+3,r,r*.9,0,0,7);ctx.fill();
+  ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.strokeStyle='#2b1a10';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(x-r*.45,y-r*.5,r*.35,r*.3);
+  ctx.fillStyle=kind==='rot'?'#4b3b20':'#3c9a3c';ctx.beginPath();ctx.ellipse(x+r*.4,y-r*1.05,r*.5,r*.25,-.5,0,7);ctx.fill();if(kind==='rot'){ctx.fillStyle='#3a2a18';ctx.fillRect(x-2,y-1,3,3);ctx.fillRect(x+3,y+3,2,2)}
+  if(kind==='gold'){ctx.fillStyle='#fff';ctx.fillRect(x+r*.6,y-r*.9,2,2);ctx.fillRect(x-r,y+r*.2,2,2)}};
+function trunk(x,y,w,h){ctx.fillStyle='#6b4423';ctx.fillRect(x,y,w,h);ctx.fillStyle='#55361b';for(let i=0;i<6;i++)ctx.fillRect(x+6+i*(w-12)/6,y+((i*37)%25),3,h-30);ctx.strokeStyle='#2b1a10';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
+function canopy(cx,cy,r){ctx.fillStyle='#2f7a35';[[0,0,1],[-.6,.15,.7],[.6,.15,.7],[-.3,-.4,.65],[.35,-.35,.6]].forEach(([dx,dy,s])=>{ctx.beginPath();ctx.arc(cx+dx*r,cy+dy*r,r*s,0,7);ctx.fill()});
+  ctx.fillStyle='rgba(255,255,255,.08)';ctx.beginPath();ctx.arc(cx-r*.3,cy-r*.45,r*.4,0,7);ctx.fill()}
+function bush(x,y,s=1,shake=0){ctx.save();ctx.translate(x+Math.sin(shake)*3*(shake?1:0),y);ctx.fillStyle='#255e2a';[[-22,0,20],[0,-10,24],[22,0,20],[-10,6,18],[12,6,18]].forEach(([dx,dy,r])=>{ctx.beginPath();ctx.arc(dx*s,dy*s,r*s,0,7);ctx.fill()});
+  ctx.fillStyle='#3b8a3f';[[-12,-8,8],[10,-14,7],[20,-2,5]].forEach(([dx,dy,r])=>{ctx.beginPath();ctx.arc(dx*s,dy*s,r*s,0,7);ctx.fill()});ctx.restore()}
+function miniHud(g,txt,frac){rrect(8,4,304,20,8,'rgba(0,0,0,.5)');ctx.fillStyle='#fff';ctx.font='bold 11px system-ui';ctx.textAlign='left';ctx.fillText(txt,16,18);
+  if(frac!=null){ctx.fillStyle='#444';ctx.fillRect(200,10,104,8);ctx.fillStyle=frac>.3?'#7fd36b':'#e74c3c';ctx.fillRect(200,10,104*Math.max(0,frac),8)}}
+const MINIS={
+ // ---- Fruit Catch: 3 lanes, ◀ ▶ snap between them. Catch 10 points in 25 s.
+ fruit:{intro:'Fruit Catch! Tap ◀ ▶ to move. Catch 10 good fruit, avoid rotten ones.',
+  btns:()=>[['ml','◀'],['mr','▶']],
+  init:()=>({lane:1,x:LANES[1],moveT:0,fr:[],score:0,next:0,dur:25000}),
+  btn(g,m){const d=m==='ml'?-1:m==='mr'?1:0;if(!d)return;const l=Math.max(0,Math.min(2,g.lane+d));if(l!==g.lane){g.lane=l;g.moveT=now();beep(880,.03)}},
+  update(g,t,dt){const el=t-MG.t0-MINI_READY;if(el>g.dur){miniFinish(false);return}
+   const k=el/g.dur;g.x+=(LANES[g.lane]-g.x)*Math.min(1,dt*18);
+   if(t>g.next){const r=Math.random();g.fr.push({lane:Math.floor(Math.random()*3),y:-10,v:150+120*k,kind:r<.12?'gold':r<.34?'rot':'ok'});g.next=t+Math.max(380,900-520*k)}
+   for(const f of g.fr){f.y+=f.v*dt;if(!f.done&&f.y>=178&&f.y<=205&&f.lane===g.lane){f.done=true;const v=f.kind==='gold'?2:f.kind==='rot'?-1:1;g.score=Math.max(0,g.score+v);
+     FX.push({k:'text',x:LANES[f.lane],y:150,txt:v>0?'+'+v:'-1',t0:t,dur:600});beep(v>0?1046:220,.05);if(v<0)FX.push({k:'shake',t0:t,dur:200})}}
+   g.fr=g.fr.filter(f=>!f.done&&f.y<230);if(g.score>=10)miniFinish(true)},
+  draw(g,t){drawTerrain(212,0);canopy(160,-48,95);LANES.forEach((x,i)=>{ctx.fillStyle=i===g.lane?'rgba(255,255,255,.3)':'rgba(255,255,255,.14)';ctx.beginPath();ctx.ellipse(x,214,26,6,0,0,7);ctx.fill()});
+   for(const f of g.fr){const a=Math.min(1,Math.max(0,(f.y+10)/190));ctx.fillStyle=`rgba(0,0,0,${.15+.25*a})`;ctx.beginPath();ctx.ellipse(LANES[f.lane],212,6+10*a,3+2*a,0,0,7);ctx.fill();fruitArt(LANES[f.lane],f.y,9,f.kind)}
+   const moving=t-g.moveT<220;drawMon(S.pet.folder,moving?'walking':'idle',g.x,212,Math.min(70,BOX[S.pet.stage]),flipFor(true),pet.t0);
+   miniHud(g,'Fruit '+g.score+'/10',1-Math.max(0,t-MG.t0-MINI_READY)/g.dur)}},
+ // ---- Bug Patrol: bugs pop out of 3 knotholes; tap the hole (or button) to swat. Flowers cost time. 12 bugs in 25 s.
+ bugs:{intro:'Bug Patrol! Tap a hole with a bug to swat it. Leave the flowers alone.',
+  btns:()=>[['h0','Left'],['h1','Middle'],['h2','Right']],
+  init:()=>({x:160,score:0,pops:[],next:0,dur:25000,pen:0,atk:0}),
+  hit(g,i){const t=now(),p=g.pops.find(p=>p.h===i&&!p.done&&t<p.end);g.x=HOLES[i][0];g.atk=t;beep(700,.03);
+   if(!p){FX.push({k:'text',x:HOLES[i][0],y:HOLES[i][1]-20,txt:'Miss',t0:t,dur:500});return}
+   p.done=true;if(p.kind==='bug'){g.score++;FX.push({k:'burst',x:HOLES[i][0],y:HOLES[i][1],s:46,c:'#fff3b0',t0:t,dur:380});beep(1175,.05)}
+   else{g.pen+=1500;FX.push({k:'text',x:HOLES[i][0],y:HOLES[i][1]-20,txt:'Oops! -1.5s',t0:t,dur:800});beep(220,.1)}},
+  btn(g,m){if(/^h[0-2]$/.test(m))this.hit(g,+m[1])},
+  tap(g,x,y){let b=-1,bd=1e9;HOLES.forEach(([hx,hy],i)=>{const d=(x-hx)**2+(y-hy)**2;if(d<bd){bd=d;b=i}});if(bd<45*45)this.hit(g,b)},
+  update(g,t){const el=t-MG.t0-MINI_READY+g.pen;if(el>g.dur){miniFinish(false);return}const k=Math.min(1,el/g.dur);
+   if(t>g.next){const free=[0,1,2].filter(i=>!g.pops.some(p=>p.h===i&&!p.done&&t<p.end));if(free.length){g.pops.push({h:pick(free),kind:Math.random()<.22?'flower':'bug',st:t,end:t+Math.max(620,1150-500*k)})}g.next=t+Math.max(360,780-380*k)}
+   g.pops=g.pops.filter(p=>t<p.end+300);if(g.score>=12)miniFinish(true)},
+  draw(g,t){drawTerrain(212,0);canopy(160,-55,110);trunk(30,40,260,120);
+   HOLES.forEach(([x,y],i)=>{ctx.fillStyle='#1a0f08';ctx.beginPath();ctx.ellipse(x,y,22,15,0,0,7);ctx.fill();ctx.strokeStyle='#8a5a33';ctx.lineWidth=3;ctx.stroke()});
+   for(const p of g.pops){if(p.done||t>p.end)continue;const [x,y]=HOLES[p.h],up=Math.min(1,(t-p.st)/120,(p.end-t)/120);
+    if(p.kind==='bug'){ctx.fillStyle='#7d3cbe';ctx.beginPath();ctx.ellipse(x,y-6*up,13,10*up,0,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(x-6,y-10*up,4,4);ctx.fillRect(x+2,y-10*up,4,4);ctx.fillStyle='#000';ctx.fillRect(x-5,y-9*up,2,2);ctx.fillRect(x+3,y-9*up,2,2);
+     ctx.strokeStyle='#3a1a60';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-5,y-14*up);ctx.lineTo(x-9,y-22*up);ctx.moveTo(x+5,y-14*up);ctx.lineTo(x+9,y-22*up);ctx.stroke()}
+    else{ctx.fillStyle='#fff';for(let a=0;a<5;a++){ctx.beginPath();ctx.arc(x+Math.cos(a*1.26)*7,y-8*up+Math.sin(a*1.26)*7,5*up,0,7);ctx.fill()}ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(x,y-8*up,4*up,0,7);ctx.fill()}}
+   const atk=t-g.atk<450;drawMon(S.pet.folder,atk?'attack':'idle',g.x,212,Math.min(64,BOX[S.pet.stage]),flipFor(true),atk?g.atk:pet.t0,!atk);
+   miniHud(g,'Bugs '+g.score+'/12',1-Math.max(0,t-MG.t0-MINI_READY+g.pen)/g.dur)}},
+ // ---- Hide and Seek: a shy Digimon hides in a bush, the bushes shuffle, tap where it is. 3 rounds, each faster.
+ seek:{intro:'Hide and Seek! Watch which bush it hides in, then tap that bush.',
+  btns:()=>[['b0','Left'],['b1','Middle'],['b2','Right']],
+  init:o=>{const g={who:o.who,round:0,pos:[0,1,2],hid:1,ph:'peek',pt:0,swaps:[],sw:0,pick:-1};return g},
+  startRound(g,t){g.base=[...(g.pos||[0,1,2])];g.round++;g.hid=Math.floor(Math.random()*3);g.ph='peek';g.pt=t;g.pick=-1;const n=[3,5,7][g.round-1];g.swaps=[];
+   for(let i=0;i<n;i++){const a=Math.floor(Math.random()*3);let b=Math.floor(Math.random()*2);if(b>=a)b++;g.swaps.push([a,b])}g.swDur=[520,400,300][g.round-1]},
+  choose(g,slot){if(g.ph!=='pick')return;const t=now();g.pick=slot;g.ph='reveal';g.pt=t;const ok=g.pos[g.hid]===slot;beep(ok?1046:220,.08);
+   setTimeout(()=>{if(!MG||MG.g!==g)return;if(!ok){miniFinish(false,'It was in the other bush!');return}if(g.round>=3){miniFinish(true);return}this.startRound(g,now())},1100)},
+  btn(g,m){if(/^b[0-2]$/.test(m))this.choose(g,+m[1])},
+  tap(g,x,y){if(y<120)return;let b=0,bd=1e9;BUSH_X.forEach((bx,i)=>{const d=Math.abs(x-bx);if(d<bd){bd=d;b=i}});if(bd<45)this.choose(g,b)},
+  update(g,t){if(!g.round)this.startRound(g,t);
+   if(g.ph==='peek'&&t-g.pt>1300){g.ph='shuffle';g.pt=t}
+   if(g.ph==='shuffle'&&Math.floor((t-g.pt)/g.swDur)>=g.swaps.length){g.ph='pick';msg('Where is it? Tap a bush.')}},
+  draw(g,t){drawTerrain(212,0);canopy(30,-30,62);canopy(292,-34,66);
+   // work out each bush's slot for the current moment of the shuffle
+   let pos=[...(g.base||[0,1,2])],anim=null;
+   if(g.ph==='shuffle'||g.ph==='pick'||g.ph==='reveal'){const done=g.ph==='shuffle'?Math.floor((t-g.pt)/g.swDur):g.swaps.length;
+    for(let i=0;i<Math.min(done,g.swaps.length);i++){const [a,b]=g.swaps[i];[pos[a],pos[b]]=[pos[b],pos[a]]}
+    if(g.ph==='shuffle'&&done<g.swaps.length)anim={pair:g.swaps[done],f:((t-g.pt)/g.swDur)%1}}
+   g.pos=pos;
+   const bx=i=>{if(anim&&anim.pair.includes(i)){const o=anim.pair[0]===i?anim.pair[1]:anim.pair[0],f=.5-.5*Math.cos(Math.PI*anim.f);return BUSH_X[pos[i]]+(BUSH_X[pos[o]]-BUSH_X[pos[i]])*f}return BUSH_X[pos[i]]};
+   const peek=g.ph==='peek'?Math.min(1,(t-g.pt)/250,(1300-(t-g.pt))/250):g.ph==='reveal'?1:0;
+   for(let i=0;i<3;i++){const x=bx(i),y=190+(anim&&anim.pair.includes(i)?-Math.sin(Math.PI*anim.f)*(anim.pair[0]===i?14:-8):0);
+    if(i===g.hid&&peek>0){if(g.who&&getAnim(g.who,'idle').first)drawMon(g.who,'idle',x,y-4+30*(1-peek),48,flipFor(true),pet.t0,true,1);else{ctx.fillStyle='#f6c';ctx.beginPath();ctx.arc(x,y-24+30*(1-peek),12,0,7);ctx.fill()}}
+    bush(x,y,1,g.ph==='peek'&&i===g.hid?t/60:0);
+    if(g.ph==='reveal'&&g.pick===g.pos[i]&&i!==g.hid){ctx.fillStyle='#e74c3c';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('✗',x,y-34);ctx.textAlign='left'}}
+   drawMon(S.pet.folder,'idle',160,228,Math.min(50,BOX[S.pet.stage]),flipFor(true),pet.t0);
+   miniHud(g,'Round '+Math.max(1,g.round)+'/3 · '+(g.ph==='peek'?'Watch!':g.ph==='shuffle'?'Shuffling…':g.ph==='pick'?'Tap a bush':''),null)}},
+};
+// ---- shared draw/update ----
+function drawMini(t){
+  const dt=Math.min(.05,(t-(MG.lt||t))/1000);MG.lt=t;
+  if(!MG.live&&t-MG.t0>=MINI_READY){MG.live=true;if(MG.def.onLive)MG.def.onLive(MG.g,t)}
+  if(MG.live&&!MG.over)MG.def.update(MG.g,t,dt);if(!MG)return;
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-3,3),rand(-2,2));
+  MG.def.draw(MG.g,t);drawFX(t,'back');drawFX(t,'front');ctx.restore();
+  if(!MG.live){const n=Math.ceil((MINI_READY-(t-MG.t0))/500);bigText(n>2?'Ready…':n===2?'Set…':'Go!','#1e8449')}
+  if(MG.res)bigText(MG.res.won?'CLEAR!':'Missed…',MG.res.won?'#1e8449':'#c0392b');
+}
+// ---- solo: reward and return to the adventure ----
+function soloMini(){
+  const kind=pick(['fruit','bugs','seek']);let who=null;
+  if(kind==='seek'){const pool=Object.keys(DB).filter(f=>ZONE_OF[f]===MINI_ZONE&&stageIdx(f)>=1&&stageIdx(f)<=3);who=pick(pool)||null;if(who){getAnim(who,'idle')}}
+  miniStart(kind,{who},won=>{
+    const p=S.pet;let txt;
+    if(won){const xp=Math.round(winExp(Math.max(1,p.stage),S.adv.zone,false)*.6);
+      if(kind==='fruit'){p.hunger=Math.min(4,p.hunger+2);txt='Fruit Catch cleared! Hunger +2.'}
+      else if(kind==='bugs'){addStat('spd',2);txt='Bug Patrol cleared! Speed +2.'}
+      else{S.kills=S.kills||{};S.kills[who]=(S.kills[who]||0)+1;txt='Found '+nameOf(who)+'! Data fragment collected.'+intelNote(who)}
+      txt+=addExp(xp)}
+    else txt='No reward this time. On to the next step.';
+    save();enterAdv();toast(txt);
+  });
+}
+// ---- co-op: Shake the Tree and Log Balance (host runs the rules; each screen shows its own side) ----
+const SHAKE_TARGET=30,SHAKE_ROUNDS=5,LOG_GOAL=10,LOG_LIMIT=35;
+MINIS.shake={intro:'Shake the Tree! Tap on the beat to hit the trunk. If you both hit, more fruit falls. Tap fruit to collect it.',
+  btns:()=>[['hit','HIT!','alt'],['leave','Leave','dark']],
+  init:o=>({mine:NET.side,left:NET.side==='h',round:0,ph:'wait',bt:0,hitAt:-1,tapped:false,fr:[],got:0,total:0,res:null,atk:0}),
+  onLive(g,t){if(NET.host)shakeRound(1)},
+  btn(g,m){if(m==='hit')this.beatTap(g)},
+  beatTap(g){if(g.ph!=='beat'||g.tapped)return;const t=now(),p=(t-g.bt)/SHAKE_BEAT;g.tapped=true;g.atk=t;const ok=p>=SHAKE_ZONE[0]&&p<=SHAKE_ZONE[1];
+   FX.push({k:'text',x:g.left?150:170,y:90,txt:ok?'HIT!':'Miss',t0:t,dur:600});if(ok){FX.push({k:'burst',x:g.left?205:115,y:150,s:60,c:'#fff3b0',t0:t,dur:380});FX.push({k:'shake',t0:t,dur:200})}beep(ok?988:262,.06);
+   miniSend({k:'hit',ok})},
+  tap(g,x,y){if(g.ph==='beat'){this.beatTap(g);return}if(g.ph!=='drop')return;const t=now();
+   const f=g.fr.find(f=>!f.done&&t>=f.st&&(x-f.x)**2+(y-f.y)**2<20*20);if(f){f.done=true;g.got++;FX.push({k:'text',x:f.x,y:f.y-10,txt:'+1',t0:t,dur:500});beep(1175,.04)}},
+  update(g,t,dt){
+   if(g.ph==='beat'&&t-g.bt>SHAKE_BEAT){if(!g.tapped){g.tapped=true;miniSend({k:'hit',ok:false})}g.ph='wait'}
+   if(g.ph==='drop'){for(const f of g.fr)if(t>=f.st&&!f.done){f.y+=f.v*dt;if(f.y>214){f.done=true;f.lost=true}}
+    if(g.fr.every(f=>f.done)){g.ph='wait';miniSend({k:'col',n:g.got})}}},
+  draw(g,t){drawTerrain(214,0);const tx=g.left?190:30;canopy(g.left?250:70,20,95);trunk(tx,60,100,154);
+   const sh=t-g.shakeT<500?Math.sin(t/25)*4:0;
+   for(const f of g.fr)if(!f.done&&t>=f.st)fruitArt(f.x+sh,f.y,10,f.kind);
+   const atk=t-g.atk<450;drawMon(S.pet.folder,atk?'attack':'idle',g.left?95:225,214,Math.min(80,BOX[S.pet.stage]),flipFor(g.left),atk?g.atk:pet.t0,!atk);
+   if(g.ph==='beat'){const x0=60,w=200,y=40,p=Math.min(1,(t-g.bt)/SHAKE_BEAT);rrect(x0-6,y-6,w+12,24,8,'rgba(0,0,0,.55)');ctx.fillStyle='#555';ctx.fillRect(x0,y,w,12);
+    ctx.fillStyle='#ffd34d';ctx.fillRect(x0+SHAKE_ZONE[0]*w,y,(SHAKE_ZONE[1]-SHAKE_ZONE[0])*w,12);ctx.fillStyle='#fff';ctx.fillRect(x0+p*w-2,y-4,4,20)}
+   if(g.flash&&t-g.flash.t<1400){ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.strokeText(g.flash.txt,160,108);ctx.fillText(g.flash.txt,160,108);ctx.textAlign='left'}
+   miniHud(g,'Basket '+g.total+'/'+SHAKE_TARGET+' · Round '+Math.max(1,g.round)+'/'+SHAKE_ROUNDS+(g.ph==='drop'?' · You: '+g.got:''),null)}};
+const SHAKE_BEAT=1500,SHAKE_ZONE=[.66,.84];
+MINIS.log={intro:'Log Balance! Hold to add your weight. Keep the log level together, without talking.',
+  btns:()=>[['hold','HOLD','alt'],['leave','Leave','dark']],
+  init:()=>({a:0,w:0,F:1,prog:0,el:0,hold:false,v:0,last:0}),
+  onLive(g,t){if(NET.host){g.hh=false;g.hg=false;g.last=t;g.phase=Math.random()*6}},
+  btn(g,m){if(m==='hold'&&!g.hold){g.hold=true;miniSend({k:'hold',v:true})}},
+  release(g){if(g.hold){g.hold=false;miniSend({k:'hold',v:false})}},
+  update(g,t,dt){if(!NET.host)return;g.hh=NET.side==='h'?g.hold:g.hh;
+   const s=g.el+=dt,W=(g.hh?1:0)+(g.hg?1:0),F=Math.max(.2,Math.min(1.8,1+.65*Math.sin(s*.55+g.phase)+.25*Math.sin(s*1.6)));g.F=F;
+   g.v+=(24*(F-W)-1.8*g.v)*dt;g.a=Math.max(-25,Math.min(25,g.a+g.v*dt));if(Math.abs(g.a)>=25)g.v=0;
+   if(Math.abs(g.a)<7)g.prog+=dt;
+   if(t-g.last>100){g.last=t;miniSend({k:'log',a:g.a,F,p:g.prog,el:g.el})}
+   if(g.prog>=LOG_GOAL)miniSend({k:'end',won:true});else if(g.el>=LOG_LIMIT)miniSend({k:'end',won:false})},
+  draw(g,t){drawTerrain(214,0);canopy(30,-30,60);canopy(292,-30,60);
+   const cx=160,cy=176,L=270,ang=g.a*Math.PI/180;// positive angle: right side down (the boulder wins)
+   ctx.fillStyle='#7d7d86';ctx.beginPath();ctx.moveTo(cx-34,214);ctx.lineTo(cx,cy+6);ctx.lineTo(cx+34,214);ctx.fill();ctx.strokeStyle='#3c3c44';ctx.lineWidth=2;ctx.stroke();
+   ctx.save();ctx.translate(cx,cy);ctx.rotate(ang);rrect(-L/2,-8,L,16,7,'#8a5a33');ctx.strokeStyle='#3a2414';ctx.lineWidth=2;ctx.strokeRect(-L/2,-8,L,16);
+   const r=10+12*g.F;ctx.fillStyle='#8d8d96';ctx.beginPath();ctx.arc(L/2-26,-8-r,r,0,7);ctx.fill();ctx.strokeStyle='#4a4a52';ctx.stroke();ctx.restore();
+   const at=d=>({x:cx+Math.cos(ang)*d,y:cy+Math.sin(ang)*d-8});
+   const pa=at(-L/2+28),pb=at(-L/2+78),me=NET.side==='h'?pa:pb,fr=NET.side==='h'?pb:pa,bs=Math.min(56,BOX[S.pet.stage]);
+   if(NET.friend)drawMon(NET.friend.f,'idle',fr.x,fr.y,Math.min(56,BOX[NET.friend.st]),flipFor(true),pet.t0);
+   drawMon(S.pet.folder,g.hold?'attack':'idle',me.x,me.y+(g.hold?2:0),bs,flipFor(true),pet.t0);
+   if(g.hold){ctx.fillStyle='#ffd34d';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('▼',me.x,me.y-bs-4);ctx.textAlign='left'}
+   const ok=Math.abs(g.a)<7;rrect(110,40,100,16,6,'rgba(0,0,0,.5)');ctx.fillStyle='#555';ctx.fillRect(116,46,88,4);ctx.fillStyle='#7fd36b';ctx.fillRect(160-88*7/50,44,88*14/50,8);
+   ctx.fillStyle=ok?'#fff':'#e74c3c';ctx.fillRect(160+88*g.a/50-2,42,4,12);
+   miniHud(g,'Level for '+Math.min(LOG_GOAL,g.prog).toFixed(1)+' / '+LOG_GOAL+' s',1-g.el/LOG_LIMIT)}};
+function miniSend(d){
+  // guests send to the host; the host handles its own messages directly and tells the guest what it needs
+  if(NET.host)miniHost(d,NET.side);else netSend({t:'mini',d});
+}
+function miniHost(d,from){
+  const g=MG?.g;if(!g)return;
+  if(MG.kind==='log'){
+    if(d.k==='hold'){if(from==='g')g.hg=d.v;return}
+    if(d.k==='log'){netSend({t:'mini',d});return}
+    if(d.k==='end'){netSend({t:'mini',d});miniGuest(d);return}
+    return;
+  }
+  // shake
+  g.h=g.h||{};
+  if(d.k==='hit'){g.h[from]=d.ok;if('h' in g.h&&'g' in g.h){const both=g.h.h&&g.h.g,one=g.h.h||g.h.g,n=both?7:one?4:2;
+    const out={k:'drop',n,hits:{h:g.h.h,g:g.h.g},seed:Math.random()};g.h={};g.cols={};netSend({t:'mini',d:out});miniGuest(out)}}
+  if(d.k==='col'){g.cols=g.cols||{};g.cols[from]=d.n;if('h' in g.cols&&'g' in g.cols){const total=g.total+g.cols.h+g.cols.g;g.cols={};
+    const out=total>=SHAKE_TARGET?{k:'end',won:true,total}:g.round>=SHAKE_ROUNDS?{k:'end',won:false,total}:{k:'round',n:g.round+1,total};
+    netSend({t:'mini',d:out});miniGuest(out)}}
+}
+function shakeRound(n){const d={k:'round',n,total:MG.g.total};netSend({t:'mini',d});miniGuest(d)}
+function miniGuest(d){// apply what the host decided, on both phones
+  if(!MG||MG.over)return;const g=MG.g,t=now();
+  if(d.k==='log'){g.a=d.a;g.F=d.F;g.prog=d.p;g.el=d.el;return}
+  if(d.k==='end'){if(d.total!=null)g.total=d.total;miniFinish(d.won);return}
+  if(d.k==='round'){g.round=d.n;g.total=d.total;g.ph='beat';g.bt=t+400;g.tapped=false;g.got=0;g.fr=[];msg('Tap HIT! when the marker is in the gold zone.')}
+  if(d.k==='drop'){const mine=d.hits[NET.side],theirs=d.hits[NET.side==='h'?'g':'h'];g.flash={t,txt:(d.hits.h&&d.hits.g?'Both hit! ':'')+'Friend: '+(theirs?'HIT':'miss')+(mine?'':' · You missed')};
+    g.shakeT=t;g.ph='drop';g.got=0;const L=g.left;
+    g.fr=[...Array(d.n)].map((_,i)=>({x:L?rand(170,300):rand(20,150),y:rand(30,70),st:t+250+i*230,v:rand(85,125),kind:Math.random()<.15?'gold':'ok'}));msg('Tap the falling fruit!')}
+}
+function coopMini(kind){
+  miniStart(kind,{},won=>{
+    if(!C)return;const p=S.pet;let txt;
+    if(won){const xp=Math.round(winExp(Math.max(1,p.stage),C.zone,false)*.7);
+      if(kind==='shake'){p.hunger=Math.min(4,p.hunger+2);txt='Basket full! Hunger +2.'}else{p.bond=Math.min(100,p.bond+3);txt='Perfect balance! Bond +3.'}txt+=addExp(xp)}
+    else txt='No reward this time. On to the next step.';
+    save();C.ph='walk';setMode('coop',[['ready','Ready','alt'],['leave','Leave','dark']]);coopMsg();toast(txt);
+  });
+}
+
 // ---------- adventure ----------
 let A={walkT:0,busy:false};
 function zonePanel(){
@@ -1103,8 +1311,9 @@ function advNext(){
     S.adv.step=Math.min(10,S.adv.step+1);if(S.adv.step%3===0)p.hunger=Math.max(0,p.hunger-1);
     const s=S.adv.step;
     if(s>=10){A.busy=false;startBattle('adv',S.adv.zone,true);return}
-    const r=Math.random();
-    if(r<.5){A.busy=false;startBattle('adv',S.adv.zone,false);return}
+    const r=Math.random(),mini=S.adv.zone===MINI_ZONE;
+    if(r<(mini?.45:.5)){A.busy=false;startBattle('adv',S.adv.zone,false);return}
+    if(mini&&r<.45+MINI_CHANCE){A.busy=false;save();soloMini();return}
     if(r<.8){const it=pick(['meat','chip','bandage']);let t;
       if(it==='meat'){p.hunger=Math.min(4,p.hunger+1);t='Found Meat! Hunger +1'}
       else if(it==='chip'){const k=pick(STATK);addStat(k,2);t='Found a Data Chip! '+STATN[k]+' +2'}
@@ -1222,6 +1431,7 @@ function onNet(m){
   else if(m.t==='mode'){if(m.m==='battle')pvpLobby();else{coopStart(m.zone);toast('Adventure in '+ZONES[m.zone].n+' with your friend')}}
   else if(m.t==='cready'){if(!C)return;NET.friend=m.mon||NET.friend;C.ready[other]=true;coopMsg();if(NET.host)coopTryStep()}
   else if(m.t==='cstep'){coopApplyStep(m.step,m.ev)}
+  else if(m.t==='mini'){if(NET.host)miniHost(m.d,'g');else miniGuest(m.d)}
   else if(m.t==='clocked'){if(!C)return;C.allyPick=m.pk;if(C.ph==='choose')msg(C.myPick?'Both locked in…':'Your friend picked '+PN[m.pk]+'. Match it for a combo, or pick differently to cover them.')}
   else if(m.t==='cpick'){if(NET.host&&C){C.picks.g=m.pk;C.qs={...C.qs,g:TM_Q[m.q]?m.q:'ok'};coopTryResolve()}}
   else if(m.t==='cturn'){coopPlay(m.r)}
@@ -1293,14 +1503,14 @@ async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(
 async function makeEnemy(boss){
   let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
   const r=await pickByStage(st);if(!r)return null;
-  const d=rollDiff(),ref=Math.max(statSum(effStats(S.pet)),statSum(NET.friend))// scaled to the stronger player,up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;
+  const d=rollDiff(),ref=Math.max(statSum(effStats(S.pet)),statSum(NET.friend)),up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;// enemy scaled to the stronger player
   const e={f:r.f,st:r.st,bond:50,boss,cpu:true,tag:boss?'Boss':d.tag,...spreadStats(Math.max(8,ref)*d.m*(1+.05*C.zone)*(boss?1.3:1)*up,r.f)};
   e.max=e.hp=Math.round(maxHP(e)*COOP_HP);return e;
 }
 async function coopTryStep(){
   if(!C||!C.ready.h||!C.ready.g||C.busy)return;C.ready={};C.busy=true;
   const step=Math.min(10,C.step+1);let ev;
-  if(step>=10)ev={type:'battle',boss:true};else{const r=Math.random();ev=r<.5?{type:'battle',boss:false}:r<.8?{type:'item',item:pick(['meat','chip','bandage'])}:{type:'none'}}
+  if(step>=10)ev={type:'battle',boss:true};else{const r=Math.random(),mz=C.zone===MINI_ZONE;ev=r<(mz?.45:.5)?{type:'battle',boss:false}:mz&&r<.45+MINI_CHANCE?{type:'mini',kind:pick(['shake','log'])}:r<.8?{type:'item',item:pick(['meat','chip','bandage'])}:{type:'none'}}
   if(ev.type==='battle'){ev.enemy=await makeEnemy(ev.boss);if(!ev.enemy)ev={type:'none'};else{const ep=aiPick(ev.enemy);C.ep=ep;ev.hint=makeHint(ep,ev.enemy)}}
   netSend({t:'cstep',step,ev});coopApplyStep(step,ev);
 }
@@ -1309,6 +1519,7 @@ function coopApplyStep(step,ev){
   if(!C)return;C.ready={};C.step=step;C.busy=true;C.walkT=now()+900;msg('Walking together…');beep(520,.05);
   setTimeout(()=>{if(!C)return;C.busy=false;const p=S.pet;if(step%3===0)p.hunger=Math.max(0,p.hunger-1);
     if(ev.type==='battle'){coopBattleStart(ev);return}
+    if(ev.type==='mini'){coopMini(ev.kind);save();return}
     if(ev.type==='item'){let t;if(ev.item==='meat'){p.hunger=Math.min(4,p.hunger+1);t='You both found Meat! Hunger +1'}else if(ev.item==='chip'){const k=pick(STATK);addStat(k,2);t='You both found Data Chips! Your '+STATN[k]+' +2'}else{p.bond=Math.min(100,p.bond+2);t='You both found Bandages! Bond +2'}toast(t);jingle([784,1046])}
     else toast('Nothing here…');
     coopMsg();save()},900);
@@ -1625,6 +1836,7 @@ function modeAction(m){
   if(MODE==='train'&&m==='quit'){G=null;setMode('home');msg('');return}
   if(MODE==='trainsel'&&m==='back'){setMode('home');msg('');return}
   if(TM){if(m==='tm')tmStop();return}
+  if(MODE==='mini'){miniAction(m);return}
   const mv=['attack','guard','special'].includes(m);
   if(mv&&MODE==='battle'&&B&&B.ph==='choose'&&!(B.ctx==='pvp'&&NET?.myPick)){startTiming(m,q=>{if(MODE==='battle'&&B&&B.ph==='choose')B.ctx==='pvp'?pvpAction(m,q):choose(m,q)});return}
   if(mv&&MODE==='cbattle'&&C&&C.ph==='choose'&&!C.myPick&&C.sides?.[NET?.side]?.hp>0){startTiming(m,q=>{if(MODE==='cbattle'&&C)coopPick(m,q)});return}
@@ -1664,6 +1876,7 @@ function panelAction(a){
   if(a==='reset'){$('card').querySelector('.btns:last-of-type').outerHTML='<p><b>Erase everything, including Storage?</b></p><div class="btns"><button data-p="reset2" class="dark">Yes, erase</button><button data-p="close">Cancel</button></div>';return}
   if(a==='reset2'){S=newState();save();closePanel();setMode('home');msg('');eggPanel()}
 }
+['pointerup','pointercancel'].forEach(ev=>document.addEventListener(ev,()=>miniRelease()));
 cv.addEventListener('pointerdown',e=>{
   wake();
   const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,sy=(e.clientY-r.top)/r.height*SH,y=sy-OY;
@@ -1671,6 +1884,7 @@ cv.addEventListener('pointerdown',e=>{
   const b=MODEBTNS.find(b=>b.r&&x>=b.r[0]&&x<=b.r[0]+b.r[2]&&sy>=b.r[1]&&sy<=b.r[1]+b.r[3]);
   if(b){pressed={id:b.id,t:now()};beep(1200,.03);modeAction(b.id);return}
   if(MODE==='trainsel'){const c=TSEL.find(c=>x>=c.x&&x<=c.x+c.w&&sy>=c.y&&sy<=c.y+c.h);if(c){pressed={id:'t_'+c.k,t:now()};beep(1200,.03);setTimeout(()=>{if(MODE==='trainsel')startTrain(c.k)},140)}return}
+  if(MODE==='mini'){miniTap(x,y);return}
   if(MODE==='train'&&G)G.def.tap(G.g,x,y);
   else if(MODE==='home'&&S?.pet&&!S.pet.egg){pet.happy=now()+600;pet.t0=now();beep(990,.04)}
 });
@@ -1687,6 +1901,7 @@ function frame(){
     else if(MODE==='train'&&G){G.def.update(G.g,dt);if(G)G.def.draw(G.g,t)}
     else if(MODE==='battle'&&B)drawBattle(t);
     else if(MODE==='adv')drawAdv(t);
+    else if(MODE==='mini'&&MG)drawMini(t);
     else if(MODE==='trainsel')drawTrainSel(t);
     else if(MODE==='netlobby'||MODE==='coop')drawCoop(t);
     else if(MODE==='cbattle')drawCoopBattle(t);
