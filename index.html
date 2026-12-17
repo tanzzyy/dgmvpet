@@ -154,7 +154,7 @@ const attrOf=f=>en(DB?.[f]?.attribute);
 const MODE_LINKS={imperialdramon_dragonmode:'imperialdramon_fightermode'};
 function nextCands(f,stage){
   const e=DB?.[f];return (e?.evolves_to||[]).map(t=>typeof t==='string'&&MODE_LINKS[f]&&t===MODE_LINKS[f]+'[mode]'?MODE_LINKS[f]:t)
-    .filter(t=>typeof t==='string'&&!t.includes('[')&&DB[t]&&stageIdx(t)>stage);
+    .filter(t=>typeof t==='string'&&!t.includes('[')&&DB[t]&&stageIdx(t)===stage+1);// next stage only: no skipping (e.g. Gigimon straight to Lavorvomon)
 }
 // ---------- DNA evolution ----------
 // evolves_to entries like "paildramon(+stingmon)": result plus the partner(s) needed.
