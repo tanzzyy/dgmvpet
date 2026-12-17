@@ -680,7 +680,7 @@ function endTrain(tier){
 
 // ---------- battle ----------
 let B=null;
-const BEATS={attack:'special',special:'guard',guard:'attack'},PN={attack:'Attack',guard:'Guard',special:'Special'};
+const BEATS={attack:'special',special:'guard',guard:'attack'},PN={attack:'Strike',guard:'Technique',special:'Special'};// internal ids kept: attack=Strike, guard=Technique
 // adventure: Digimon from this zone; quick battle: ones you have defeated, plus the starter pool
 async function pickOpp(stage,ctxName,zone){
   const pool=f=>ctxName==='adv'?ZONE_OF[f]===zone:(S.kills?.[f]||STARTERS.has(f));
@@ -706,7 +706,7 @@ const attrMult=(w,l)=>ATTR_BEAT[w]===l?1.3:ATTR_BEAT[l]===w?.85:1;
 // Fighting styles, fixed per Digimon
 const STYLES=['Aggressive','Defensive','Tricky','Balanced'];
 const styleOf=f=>STYLES[(hashOf(f)>>7)%4];
-const STYLE_TXT={Aggressive:'Attacks a lot',Defensive:'Guards, then strikes back with Special',Tricky:'Repeats a move, then switches',Balanced:'No clear pattern'};
+const STYLE_TXT={Aggressive:'Uses Strike a lot',Defensive:'Uses Technique, then follows up with Special',Tricky:'Repeats a move, then switches',Balanced:'No clear pattern'};
 function aiPick(side){
   const st=side.style||styleOf(side.f),M=['attack','guard','special'];let w;
   if(st==='Aggressive')w=[.55,.15,.3];
@@ -718,7 +718,7 @@ function aiPick(side){
 }
 const enemyTiming=()=>{const r=Math.random();return r<.2?'great':r<.75?'ok':'miss'};
 // Timing bar: after picking a move, tap in the gold zone. Speed widens the gold zone.
-const TM_Q={crit:{atk:1.6,def:.5,txt:'CRITICAL!'},great:{atk:1.3,def:.5,txt:'GREAT!'},ok:{atk:1,def:1,txt:'OK'},miss:{atk:.8,def:1,txt:'Miss…'}};
+const TM_Q={crit:{atk:1.6,def:.5,txt:'BULLSEYE!'},great:{atk:1.3,def:.5,txt:'GREAT!'},ok:{atk:1,def:1,txt:'OK'},miss:{atk:.8,def:1,txt:'Miss…'}};
 // Mind compared with what's normal for the stage: 0 → 1, never quite reaching 1, so more Mind always helps a little
 const stageRef=st=>CAPS[st]*.6+LEVEL_REQ[st===6?5:st]*LV_STAT*.5+10;
 const mindFrac=(m,st)=>m/(m+stageRef(st));
@@ -754,21 +754,22 @@ async function startBattle(ctxName,zone,boss){
      me:{f:p.folder,...ms,st:p.stage,bond:p.bond,hp:maxHP(ms),max:maxHP(ms),anim:'idle',at:now(),attr:attrOf(p.folder),lv:p.lv||1},
      op:{f,...os,cpu:true,st:stageIdx(f),bond:50,hp:maxHP(os),max:maxHP(os),anim:'idle',at:now(),attr:attrOf(f),lv:olv,tag},text:'',picks:null};
   getAnim(f,'idle');getAnim(f,'attack');getAnim(f,'faint');getAnim(p.folder,'attack');getAnim(p.folder,'faint');
-  setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special']]);
-  msg((boss?'BOSS: ':'A wild ')+nameOf(f)+' appears!'+(tag==='Tough!'?' It looks tough!':tag==='Easier'?' It looks weak.':''));beep(330,.15);
+  setMode('battle',[['attack','Strike'],['guard','Technique'],['special','Special']]);
+  soloPrep();msg((boss?'BOSS: ':'A wild ')+nameOf(f)+' appears!'+(tag==='Tough!'?' It looks tough!':tag==='Easier'?' It looks weak.':''));beep(330,.15);
 }
 // rules for one turn between side a and side b; returns winner side, winning pick, damage and note
 // one hit: Power (+Mind for Special) against Guard, attribute bonus, bond; Speed dodges, Mind crits
-function hitDmg(W,L,pk,mult,noRoll,crit){let d=(6+W.pow*.6+(pk==='special'?W.mnd*.6:0))*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500)*attrMult(W.attr||attrOf(W.f),L.attr||attrOf(L.f)),note='';
+function hitDmg(W,L,pk,mult,noRoll,crit){let d=(6+W.pow*.6)*60/(60+L.grd)*mult*rand(.85,1.15)*(1+((W.bond??50)-50)/500)*attrMult(W.attr||attrOf(W.f),L.attr||attrOf(L.f)),note='';
   if(noRoll)return{d:Math.max(1,Math.round(d)),note};
   if(Math.random()<L.spd/(L.spd+W.spd+60)*.4)return{d:0,note:'Dodge!'};if(crit)note='Critical!';else if(W.cpu&&Math.random()<Math.min(.2,W.mnd/(W.mnd+120))){d*=1.5;note='Critical!'}return{d:Math.max(1,Math.round(d)),note}}
 // rules for one turn: winner hits; same move = Clash, both take 30%. qa/qb are timing results.
 function resolve(A,Bc,pa,pb,qa='ok',qb='ok'){
   if(pa===pb){let dB=hitDmg(A,Bc,pa,.3*qAtk(qa,A),true).d,dA=hitDmg(Bc,A,pb,.3*qAtk(qb,Bc),true).d;
     if(dA>=A.hp&&dB>=Bc.hp){if(A.spd>=Bc.spd)dA=A.hp-1;else dB=Bc.hp-1}// both would faint: the faster one hangs on
-    return{res:'clash',wp:pa,dA,dB,note:''}}
-  const aw=BEATS[pa]===pb,W=aw?A:Bc,L=aw?Bc:A,h=hitDmg(W,L,aw?pa:pb,qAtk(aw?qa:qb,W)*TM_Q[aw?qb:qa].def,false,(aw?qa:qb)==='crit');
-  return{res:aw?'a':'b',wp:aw?pa:pb,dA:aw?0:h.d,dB:aw?h.d:0,note:h.note?' '+h.note:''};
+    return{res:'clash',wp:pa,dA,dB,note:'',cA:qa==='crit',cB:qb==='crit'}}
+  const aw=BEATS[pa]===pb,W=aw?A:Bc,L=aw?Bc:A,h=hitDmg(W,L,aw?pa:pb,qAtk(aw?qa:qb,W)*TM_Q[aw?qb:qa].def,false,(aw?qa:qb)==='crit'),lq=aw?qb:qa;
+  // the loser's tap: a bullseye or gold tap halved the damage
+  return{res:aw?'a':'b',wp:aw?pa:pb,dA:aw?0:h.d,dB:aw?h.d:0,note:h.note?' '+h.note:'',blk:h.d?(lq==='crit'?'Perfect Block! −50%':lq==='great'?'Block! −50%':null):null};
 }
 // animates one resolved turn; onEnd(won) runs when someone faints
 // animates one resolved turn (r from my side: res me|op|clash, dMe, dOp); onEnd(won) runs when someone faints
@@ -781,7 +782,8 @@ function playTurn(r,pk,op,onEnd){
     FX.push({k:'burst',x:160,c:'#fff3b0',big:true,t0:T+760,dur:450});FX.push({k:'text',x:160,txt:'CLASH!',t0:T+760,dur:700});FX.push({k:'shake',t0:T+760,dur:260});
     msg('Both chose '+PN[pk]+'. Clash! Both take a little damage.');beep(500,.1);
     setTimeout(()=>{if(!B)return;me.hp=Math.max(0,me.hp-r.dMe);o.hp=Math.max(0,o.hp-r.dOp);me.anim=o.anim='idle';me.at=o.at=now();
-      FX.push({k:'text',x:85,txt:'-'+r.dMe,t0:now(),dur:800});FX.push({k:'text',x:235,txt:'-'+r.dOp,t0:now(),dur:800});beep(120,.08,'square',.08);afterHit()},900);
+      FX.push({k:'text',x:85,txt:'-'+r.dMe,t0:now(),dur:800});FX.push({k:'text',x:235,txt:'-'+r.dOp,t0:now(),dur:800});beep(120,.08,'square',.08);
+      if(r.critMe)critFX(235,undefined,'CRITICAL CLASH!');else if(r.critOp)critFX(85,undefined,'CRITICAL CLASH!');afterHit()},900);
     return;
   }
   const winMe=r.res==='me',win=winMe?me:o,lose=winMe?o:me,wp=r.wp,d=winMe?r.dOp:r.dMe,note=r.note;win.anim='attack';win.at=T;
@@ -791,19 +793,23 @@ function playTurn(r,pk,op,onEnd){
   if(wp==='special')FX.push({k:'ball',x0:wx,x1:lx,a:attrOf(win.f),c:col,t0:T+300,dur:550});
   if(d)FX.push({k:'burst',x:lx,c:wp==='special'?col:'#fff3b0',big:crit,t0:T+880,dur:450});
   else FX.push({k:'ghost',who:lose,t0:T+820,dur:420});
-  if(crit){FX.push({k:'shake',t0:T+880,dur:320});FX.push({k:'text',x:lx,txt:'CRITICAL!',t0:T+880,dur:700})}
+  if(crit&&d)setTimeout(()=>{if(B)critFX(lx)},880);
+  if(r.blk&&d){FX.push({k:'shield',x:lx,t0:T+820,dur:500});FX.push({k:'text',x:lx,y:bodyY()+44,txt:r.blk,t0:T+960,dur:1000})}
   if(d&&am!==1)FX.push({k:'text',x:lx,txt:am>1?'Super effective!':'Not very effective',t0:T+1000,dur:800});
   msg('You: '+PN[pk]+' · Foe: '+PN[op]+' → '+why+'.'+note+(am>1&&d?' Attribute advantage!':''));beep(winMe?880:220,.1);
   setTimeout(()=>{if(!B)return;lose.hp=Math.max(0,lose.hp-d);B.dmg={who:lose,n:d,t:now()};win.anim='idle';win.at=now();if(d)beep(120,.08,'square',.08);afterHit()},900);
   function afterHit(){
     const dead=me.hp<=0?me:o.hp<=0?o:null;
-    if(dead){dead.anim='faint';dead.at=now();B.ph='end';setTimeout(()=>onEnd(dead===o),1600)}else{B.ph='choose';if(B.ctx==='pvp')NET&&(NET.myPick=null)}
+    if(dead){dead.anim='faint';dead.at=now();B.ph='end';setTimeout(()=>onEnd(dead===o),1600)}else{B.ph='choose';if(B.ctx==='pvp')NET&&(NET.myPick=null);else soloPrep()}
   }
 }
+// solo hint: the enemy's next move is decided before you pick; Mind makes the shown tell more likely to be true
+function soloPrep(){if(!B||B.ctx==='pvp')return;B.next=aiPick(B.op);const acc=.45+.4*mindFrac(eff(S.pet,'mnd'),S.pet.stage);
+  B.hint=Math.random()<acc?B.next:pick(['attack','guard','special'].filter(x=>x!==B.next));B.hintTxt=hintText(B.hint)}
 function choose(pk,q='ok'){
   if(!B||B.ph!=='choose')return;
-  const op=aiPick(B.op),r=resolve(B.me,B.op,pk,op,q,enemyTiming());
-  playTurn({res:r.res==='a'?'me':r.res==='b'?'op':'clash',wp:r.wp,dMe:r.dA,dOp:r.dB,note:r.note},pk,op,endBattle);
+  const op=B.next||aiPick(B.op),r=resolve(B.me,B.op,pk,op,q,enemyTiming());
+  playTurn({res:r.res==='a'?'me':r.res==='b'?'op':'clash',wp:r.wp,dMe:r.dA,dOp:r.dB,note:r.note,blk:r.blk,critMe:r.cA,critOp:r.cB},pk,op,endBattle);
 }
 function endBattle(won){
   const b=B;B=null;const p=S.pet;p.battles++;
@@ -833,6 +839,13 @@ function drawFxSprite(k,row,fr,cx,cy,h,alpha=1,flip=false,ax=.5){
   const [fw,fh]=FXDIM[k],w=h*fw/fh;ctx.save();ctx.globalAlpha=alpha;ctx.imageSmoothingEnabled=false;ctx.translate(cx,cy);if(flip)ctx.scale(-1,1);
   ctx.drawImage(FXIMG[k],fr*fw,row*fh,fw,fh,-w*ax,-h/2,w,h);ctx.restore();
 }
+// Critical moment: white flash, zoom punch toward the target, speed lines, big popping text, strong shake and a chime
+let CRITZ=null;
+function critFX(x,y,txt='CRITICAL!'){const t=now();CRITZ={t0:t,x,y:y??bodyY()};
+  FX.push({k:'flash',t0:t,dur:160});FX.push({k:'critlines',x,y,t0:t,dur:420});FX.push({k:'crittext',x,y,txt,t0:t+40,dur:950});FX.push({k:'shake',t0:t,dur:420,big:true});
+  FX.push({k:'burst',x,y,s:90,big:true,t0:t+60,dur:420});beep(1568,.07,'square',.07);setTimeout(()=>beep(2093,.12,'square',.07),70)}
+function critZoom(t){if(!CRITZ||!['battle','cbattle','raid'].includes(MODE))return;const e=(t-CRITZ.t0)/260;if(e<0||e>1)return;const z=1+.09*(1-e)*(1-e);
+  ctx.translate(CRITZ.x,CRITZ.y);ctx.scale(z,z);ctx.translate(-CRITZ.x,-CRITZ.y)}
 function drawFX(t,phase){
   FX=FX.filter(f=>t<f.t0+f.dur);
   for(const f of FX){const e=(t-f.t0)/f.dur;if(e<0)continue;
@@ -854,11 +867,17 @@ function drawFX(t,phase){
     if(f.k==='ghost'){const c=f.who,x=c===B?.me?85:235,dir=c===B?.me?-1:1;ctx.save();
       for(let i=1;i<=2;i++)drawMon(c.f,'idle',x+dir*i*10*Math.sin(e*Math.PI),200,Math.min(110,BOX[S.pet.stage]),flipFor(c===B.me),c.at,true,.28/i);
       ctx.restore();ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.strokeStyle='#1d2a3a';ctx.lineWidth=4;ctx.globalAlpha=1-e;ctx.strokeText('Dodge!',x,(f.y??bodyY())-40-e*12);ctx.fillText('Dodge!',x,(f.y??bodyY())-40-e*12);ctx.globalAlpha=1;ctx.textAlign='left'}
-    if(f.k==='text'){ctx.save();ctx.globalAlpha=1-e;ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.fillStyle='#e67e22';const y=(f.y??bodyY())-48-e*16;ctx.strokeText(f.txt,f.x,y);ctx.fillText(f.txt,f.x,y);ctx.restore()}
+    if(phase==='front'&&f.k==='flash'){ctx.fillStyle=`rgba(255,255,255,${.6*(1-e)})`;ctx.fillRect(0,-OY,W,SH);continue}
+    if(phase==='front'&&f.k==='critlines'){const cy=f.y??bodyY();ctx.save();ctx.globalAlpha=1-e;ctx.lineWidth=3;
+      for(let i=0;i<18;i++){const a=i*Math.PI*2/18+.15,r0=26+70*e,r1=r0+40+24*(i%3);ctx.strokeStyle=i%2?'#ffd34d':'#ffffff';ctx.beginPath();ctx.moveTo(f.x+Math.cos(a)*r0,cy+Math.sin(a)*r0);ctx.lineTo(f.x+Math.cos(a)*r1,cy+Math.sin(a)*r1);ctx.stroke()}ctx.restore();continue}
+    if(phase==='front'&&f.k==='crittext'){const y=(f.y??bodyY())-74-e*10,sc=e<.12?1.9-7.5*e:1;ctx.save();ctx.font='900 24px system-ui';const hw=ctx.measureText(f.txt).width/2+8;ctx.globalAlpha=e>.75?(1-e)/.25:1;ctx.translate(Math.max(hw,Math.min(W-hw,f.x)),y);ctx.scale(sc,sc);ctx.rotate(-.06);
+      ctx.textAlign='center';ctx.lineWidth=7;ctx.strokeStyle='#3a1200';ctx.strokeText(f.txt,0,0);ctx.fillStyle='#ffd34d';ctx.fillText(f.txt,0,0);ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.strokeText(f.txt,0,-1);ctx.restore();continue}
+    if(f.k==='flash'||f.k==='critlines'||f.k==='crittext')continue;
+    if(f.k==='text'){ctx.save();ctx.globalAlpha=1-e;ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';ctx.fillStyle='#e67e22';const y=(f.y??bodyY())-48-e*16,hw=ctx.measureText(f.txt).width/2+6,x=Math.max(hw,Math.min(W-hw,f.x));ctx.strokeText(f.txt,x,y);ctx.fillText(f.txt,x,y);ctx.restore()}
   }
 }
 function drawBattle(t){
-  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh){const m=sh.big?2.4:1;ctx.translate(rand(-4,4)*m,rand(-3,3)*m)}critZoom(t);
   drawTerrain(200,B.zone);
   const box=Math.min(110,BOX[B.me.st??S.pet.stage]),boxO=Math.min(110,BOX[B.op.st??S.pet.stage]);
   drawFX(t,'back');
@@ -874,6 +893,7 @@ function drawBattle(t){
     const ot=['Lv '+B.op.lv,B.op.attr,known(B.op.f)?styleOf(B.op.f):null,B.op.tag||null].filter(Boolean).join(' · ');
     sub(ot,312,'right',B.op.tag==='Tough!'||B.op.tag==='Boss'?'rgba(170,40,40,.85)':B.op.tag==='Easier'?'rgba(40,130,70,.85)':'rgba(0,0,0,.45)')}
   else{sub(B.me.attr||'?',8,'left','rgba(0,0,0,.45)');sub(B.op.attr||'?',312,'right','rgba(0,0,0,.45)')}
+  if(B.ph==='choose'&&B.hintTxt&&B.ctx!=='pvp'){ctx.font='bold 11px system-ui';const w=ctx.measureText(B.hintTxt).width+14,x=Math.min(312-w/2,235);rrect(x-w/2,64,w,20,8,'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(B.hintTxt,x,78);ctx.textAlign='left'}
   drawTiming(t);
   if(B.dmg&&t-B.dmg.t<800){const x=B.dmg.who===B.me?85:235;ctx.font='bold 24px system-ui';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#fff';const s=B.dmg.n?'-'+B.dmg.n:'Miss';ctx.strokeText(s,x,90-(t-B.dmg.t)/30);ctx.fillStyle='#c0392b';ctx.fillText(s,x,90-(t-B.dmg.t)/30);ctx.textAlign='left'}
   if(B.ph==='end')bigText(B.me.hp>0?'WIN!':'LOSE',B.me.hp>0?'#1e8449':'#c0392b');
@@ -959,7 +979,7 @@ async function raidStartHost(){
   if(!R?.host||R.members.length<2)return;const bb=await raidBossOfWeek();if(!bb){toast('Raid boss sprites are not available');return}
   const n=R.members.length,top=Math.max(...R.members.map(statSum)),boss={f:bb.f,ult:bb.ult,cpu:true,...spreadStats(Math.max(40,top)*1.3,bb.f),bond:60,st:stageIdx(bb.f)};
   // HP aimed at ~13 turns: about half the team lands a hit each turn
-  const avg=R.members.reduce((a,m)=>a+(6+m.pow*.6+.3*m.mnd*.6)*60/(60+boss.grd),0)/n;
+  const avg=R.members.reduce((a,m)=>a+(6+m.pow*.6)*60/(60+boss.grd),0)/n;
   boss.max=boss.hp=Math.round(13*(.55*n)*avg*1.15);
   const st={boss,members:R.members};R.ph='fight';rBroadcast({t:'rstart',st});raidBegin(st);
   raidNextIntent();
@@ -972,7 +992,7 @@ function raidBegin(st){
 }
 function raidButtons(){
   const me=R?.team?.[R.me];if(!me)return;
-  setMode('raid',me.hp>0?[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]:[['cheer','Cheer','alt'],['leave','Leave','dark']]);
+  setMode('raid',me.hp>0?[['attack','Strike'],['guard','Technique'],['special','Special'],['leave','Leave','dark']]:[['cheer','Cheer','alt'],['leave','Leave','dark']]);
 }
 const RAID_STYLE={1:null,2:'Aggressive',3:'Tricky'};
 function raidNextIntent(){
@@ -994,9 +1014,9 @@ function raidNextIntent(){
   if(it.kind==='final')setTimeout(()=>raidTryResolve(true),1200);
 }
 function raidSetIntent(it){
-  if(!R)return;R.intent=it;R.picks={};R.qs={};R.cheers={};R.myPick=null;R.locked=[];R.ph='choose';raidButtons();const me=R.team[R.me];
-  const T={stun:'The boss is stunned! Free hits!',charge:nameOf(R.boss.f)+' is charging '+R.boss.ult+'! Guard NEXT turn!',ult:R.boss.ult+'! GUARD NOW!',final:'Time is up…'};
-  msg((it.kind==='move'?(it.tgt>=0?'Eyeing '+(it.tgt===R.me?'YOU':nameOf(R.team[it.tgt].f))+'… ':'')+HINT_TXT[it.hint]:T[it.kind])+(me.hp>0?'':' You are down: tap Cheer.'));
+  if(!R)return;R.intent=it;R.hintTxt=it.kind==='move'?hintText(it.hint):'';R.picks={};R.qs={};R.cheers={};R.myPick=null;R.locked=[];R.ph='choose';raidButtons();const me=R.team[R.me];
+  const T={stun:'The boss is stunned! Free hits!',charge:nameOf(R.boss.f)+' is charging '+R.boss.ult+'! Brace with Technique NEXT turn!',ult:R.boss.ult+'! TECHNIQUE NOW!',final:'Time is up…'};
+  msg((it.kind==='move'?(it.tgt>=0?'Eyeing '+(it.tgt===R.me?'YOU':nameOf(R.team[it.tgt].f))+'… ':'')+R.hintTxt:T[it.kind])+(me.hp>0?'':' You are down: tap Cheer.'));
   if(it.kind==='ult'||it.kind==='charge')beep(180,.25,'sawtooth');
 }
 function raidAction(m){
@@ -1030,16 +1050,16 @@ function raidTryResolve(force){
   else if(it.kind==='ult'){
     const guards=alive.filter(i=>pk[i]==='guard'),shield=guards.length>=Math.ceil(alive.length/2);
     alive.forEach(i=>{if(pk[i]!=='guard'){const h=hitDmg(R.team[i],E,pk[i],cheer*qAtk(R.qs[i],R.team[i]),false,R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h});hit+=h.d}});
-    alive.forEach(i=>{const g=pk[i]==='guard',m=2.2*phaseMul*(g?(R.qs[i]==='great'?.1:.3):1)*(shield?.5:1);ev.push({from:'b',to:i,pk:'special',...hitDmg(E,R.team[i],'special',m,true),note:shield?'Team Shield!':g?'Guarded':''})});
+    alive.forEach(i=>{const g=pk[i]==='guard',m=2.2*phaseMul*(g?(R.qs[i]==='great'?.1:.3):1)*(shield?.5:1);ev.push({from:'b',to:i,pk:'special',...hitDmg(E,R.team[i],'special',m,true),note:shield?'Team Shield!':g?'Braced':''})});
   } else {
     const bp=it.pk,res={};alive.forEach(i=>res[i]=BEATS[pk[i]]===bp?'win':BEATS[bp]===pk[i]?'lose':'tie');
     const cover=alive.some(i=>res[i]==='win'&&pk[i]==='guard');
-    alive.forEach(i=>{if(res[i]==='win'||res[i]==='tie'){const h=hitDmg(R.team[i],E,pk[i],(res[i]==='tie'?.3:1)*cheer*qAtk(R.qs[i],R.team[i]),res[i]==='tie',R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h,note:res[i]==='tie'?'Clash!':h.note});hit+=h.d;if(res[i]==='win')winners.push(i)}});
+    alive.forEach(i=>{if(res[i]==='win'||res[i]==='tie'){const h=hitDmg(R.team[i],E,pk[i],(res[i]==='tie'?.3:1)*cheer*qAtk(R.qs[i],R.team[i]),res[i]==='tie',R.qs[i]==='crit');ev.push({from:i,to:'b',pk:pk[i],...h,note:res[i]==='tie'?(R.qs[i]==='crit'?'Critical Clash!':'Clash!'):h.note});hit+=h.d;if(res[i]==='win')winners.push(i)}});
     alive.forEach(i=>{
       const hitMe=bp==='special'?res[i]!=='win':bp==='attack'?i===it.tgt&&res[i]!=='win':res[i]==='lose';// Guard counters players who lost to it
       if(!hitMe)return;if(bp==='attack'&&cover&&res[i]==='lose'){ev.push({from:'b',to:i,pk:bp,d:0,note:'Covered!'});return}
       const m=(res[i]==='tie'?.3:bp==='special'?.6:1)*phaseMul*(res[i]==='lose'?TM_Q[R.qs[i]].def:1);
-      ev.push({from:'b',to:i,pk:bp,...hitDmg(E,R.team[i],bp,m,res[i]==='tie'),note:res[i]==='tie'?'Clash!':''})});
+      ev.push({from:'b',to:i,pk:bp,...hitDmg(E,R.team[i],bp,m,res[i]==='tie'),note:res[i]==='tie'?'Clash!':res[i]==='lose'&&R.qs[i]==='crit'?'Perfect Block!':res[i]==='lose'&&R.qs[i]==='great'?'Block!':''})});
     // break gauge: +1 per winner, +3 more when 3+ (or the whole team) win with the same move
     let g=winners.length;const same=winners.length>=Math.min(3,alive.length)&&winners.length>1&&winners.every(i=>pk[i]===pk[winners[0]]);if(same)g+=3;R.gauge=Math.min(RAID_BREAK,R.gauge+g);
   }
@@ -1060,7 +1080,7 @@ function raidPlay(r){
       if(e.pk==='special'&&e.from!==undefined)FX.push({k:'ball',x0:rX(e.from),x1:rX(e.to),y:rY(e.to),a:attrOf(A?.f||E.f),s:30,c:col,t0:now()+120,dur:380});
       if(e.pk==='guard')FX.push({k:'shield',x:rX(e.from),y:rY(e.from),s:e.from==='b'?110:52,t0:now(),dur:500});
       setTimeout(()=>{if(!R?.team)return;if(A){A.anim='idle';A.at=now()}const D=e.to==='b'?E:R.team[e.to];if(!D)return;D.hp=Math.max(0,D.hp-(e.d||0));
-        if(e.d){FX.push({k:'burst',x:rX(e.to),y:rY(e.to),s:e.to==='b'?84:54,c:e.pk==='special'?col:'#fff3b0',big:e.note==='Critical!'||r.it.kind==='ult',t0:now(),dur:380});beep(120,.06,'square',.06)}
+        if(e.d){if(/Critical/.test(e.note||''))critFX(rX(e.to),rY(e.to),e.note.toUpperCase());FX.push({k:'burst',x:rX(e.to),y:rY(e.to),s:e.to==='b'?84:54,c:e.pk==='special'?col:'#fff3b0',big:e.note==='Critical!'||r.it.kind==='ult',t0:now(),dur:380});beep(120,.06,'square',.06)}
         FX.push({k:'text',x:rX(e.to),y:rY(e.to),txt:(e.d?'-'+e.d:'')+(e.note?' '+e.note:'')||'Miss',t0:now(),dur:800});
         if(D.hp<=0&&D.anim!=='faint'){D.anim='faint';D.at=now()}},380)},t0);
   });
@@ -1083,7 +1103,7 @@ function raidEnd(won){
 }
 function drawRaid(t){
   const E=R.boss;drawTerrain(222,2);
-  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh){const m=sh.big?2.4:1;ctx.translate(rand(-4,4)*m,rand(-3,3)*m)}critZoom(t);
   drawFX(t,'back');
   drawMon(E.f,E.anim,248,210,Math.min(130,BOX[E.st]*1.25),flipFor(false),E.at,E.anim!=='faint');
   [1,0,3,2].forEach(i=>{const p=R.team[i];if(!p)return;const [x,y]=R_POS[i];drawMon(p.f,p.anim,x,y,Math.min(56,BOX[p.st]*.6),flipFor(true),p.at,p.anim!=='faint',p.gone?.35:1);
@@ -1102,7 +1122,7 @@ function drawRaid(t){
   ctx.fillStyle='#444';ctx.fillRect(146,21,164,8);ctx.fillStyle=R.phase===3?'#e74c3c':R.phase===2?'#e67e22':'#c0392b';ctx.fillRect(146,21,164*E.hp/E.max,8);
   ctx.fillStyle='#ffd34d';ctx.font='bold 8px system-ui';ctx.fillText('BREAK',146,42);ctx.fillStyle='#444';ctx.fillRect(176,35,134,6);ctx.fillStyle='#4fc3f7';ctx.fillRect(176,35,134*R.gauge/RAID_BREAK,6);
   // intent bubble
-  if(R.ph==='choose'&&R.intent){const it=R.intent,txt=it.kind==='move'?HINT_TXT[it.hint]:it.kind==='charge'?'Charging '+R.boss.ult+'!':it.kind==='ult'?R.boss.ult+'!':it.kind==='stun'?'Stunned!':'…';
+  if(R.ph==='choose'&&R.intent){const it=R.intent,txt=it.kind==='move'?R.hintTxt:it.kind==='charge'?'Charging '+R.boss.ult+'!':it.kind==='ult'?R.boss.ult+'!':it.kind==='stun'?'Stunned!':'…';
     ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(248-w/2,54,w,20,8,it.kind==='ult'||it.kind==='charge'?'#ffdddd':'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,248,68);ctx.textAlign='left'}
   drawTiming(t);
   if(R.ph==='end')bigText(E.hp<=0?'CLEARED!':'FAILED',E.hp<=0?'#1e8449':'#c0392b');
@@ -1441,7 +1461,7 @@ function pvpLobby(){
   setMode('battle',[['ready','Ready','alt'],['leave','Leave','dark']]);
   msg('Your '+nameOf(B.me.f)+' vs their '+nameOf(B.op.f)+'. Tap Ready when you are set.');
 }
-function pvpBegin(){B.ph='choose';NET.picks={};NET.myPick=null;setMode('battle',[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]);msg('Battle! Pick a move.');beep(330,.15)}
+function pvpBegin(){B.ph='choose';NET.picks={};NET.myPick=null;setMode('battle',[['attack','Strike'],['guard','Technique'],['special','Special'],['leave','Leave','dark']]);msg('Battle! Pick a move.');beep(330,.15)}
 function onNet(m){
   if(!NET||!m)return;const other=NET.side==='h'?'g':'h';
   if(m.t==='hello'){NET.friend=m.mon;if(!NET.helloSent){NET.helloSent=true;netSend({t:'hello',mon:myMon()})}closePanel();G=null;jingle([523,784]);if(NET.host){const w=NET.want||{mode:'battle'};netSend({t:'mode',m:w.mode==='adv'?'adv':'battle',zone:w.zone||0});if(w.mode==='adv')coopStart(w.zone||0);else pvpLobby()}else netLobby()}
@@ -1471,12 +1491,12 @@ function pvpAction(a,q='ok'){
 }
 function pvpTryResolve(){
   if(!(NET.picks.h&&NET.picks.g)||B.ph!=='choose')return;
-  const q=NET.qs||{},r=resolve(B.me,B.op,NET.picks.h,NET.picks.g,q.h||'ok',q.g||'ok'),res={res:r.res==='a'?'h':r.res==='b'?'g':'clash',wp:r.wp,dh:r.dA,dg:r.dB,note:r.note,ph:NET.picks.h,pg:NET.picks.g};
+  const q=NET.qs||{},r=resolve(B.me,B.op,NET.picks.h,NET.picks.g,q.h||'ok',q.g||'ok'),res={res:r.res==='a'?'h':r.res==='b'?'g':'clash',wp:r.wp,dh:r.dA,dg:r.dB,note:r.note,blk:r.blk,ch:r.cA,cg:r.cB,ph:NET.picks.h,pg:NET.picks.g};
   NET.picks={};NET.qs={};netSend({t:'turn',r:res});pvpApply(res);
 }
 function pvpApply(r){
   if(!B||B.ctx!=='pvp')return;const h=NET.side==='h',mine=h?r.ph:r.pg,theirs=h?r.pg:r.ph;
-  playTurn({res:r.res==='clash'?'clash':r.res===NET.side?'me':'op',wp:r.wp,dMe:h?r.dh:r.dg,dOp:h?r.dg:r.dh,note:r.note},mine,theirs,pvpEnd);
+  playTurn({res:r.res==='clash'?'clash':r.res===NET.side?'me':'op',wp:r.wp,dMe:h?r.dh:r.dg,dOp:h?r.dg:r.dh,note:r.note,blk:r.blk,critMe:h?r.ch:r.cg,critOp:h?r.cg:r.ch},mine,theirs,pvpEnd);
 }
 // friend DNA: both Digimon have reached level and time, and finished one battle together → evolve back home
 function friendDnaNote(){
@@ -1497,8 +1517,12 @@ function pvpEnd(won){
 // Co-op rules: picks resolve against one enemy move; matching winning picks make a combo; a winning Guard covers your partner;
 // the enemy shows a hint (Mind makes it more reliable); you see your partner's pick once they lock in.
 let C=null;
-const HINT_TXT={attack:'Raising its fists…',guard:'Bracing itself…',special:'Glowing with power…'};
-const COMBO_TXT={attack:'DUAL STRIKE!',guard:'IRON WALL!',special:'COMBO BLAST!'};
+// Hint "tells": 3 per move; one is picked at random each time a hint shows
+const HINT_POOL={attack:["It's crouching low…","It's pawing at the ground…","Its eyes lock onto you…"],
+  guard:["It's watching your every move…","It's standing very still…","It shifts its weight back…"],
+  special:["Energy is gathering…","Sparks crackle around it…","It's glowing with power…"]};
+const hintText=pk=>pick(HINT_POOL[pk]||['…']);
+const COMBO_TXT={attack:'DUAL STRIKE!',guard:'TWIN TECHNIQUE!',special:'COMBO BLAST!'};
 const COOP_HP=1.8,HIGHER_STAGE_CHANCE=.25;
 function netLobby(){
   B=null;C=null;FX=[];
@@ -1552,8 +1576,8 @@ function coopSides(){const me=mkSide(myMon()),ally=mkSide(NET.friend);return NET
 function coopBattleStart(ev){
   const sd=coopSides(),e=ev.enemy;getAnim(e.f,'idle');getAnim(e.f,'attack');getAnim(e.f,'faint');
   sd.e={...e,anim:'idle',at:now(),attr:attrOf(e.f)};
-  Object.assign(C,{sides:sd,boss:ev.boss,hint:ev.hint,stun:0,ph:'choose',picks:{},myPick:null,allyPick:null});FX=[];
-  setMode('cbattle',[['attack','Attack'],['guard','Guard'],['special','Special'],['leave','Leave','dark']]);
+  Object.assign(C,{sides:sd,boss:ev.boss,hint:ev.hint,hintTxt:ev.hint?hintText(ev.hint):'',stun:0,ph:'choose',picks:{},myPick:null,allyPick:null});FX=[];
+  setMode('cbattle',[['attack','Strike'],['guard','Technique'],['special','Special'],['leave','Leave','dark']]);
   msg((ev.boss?'BOSS: ':'A wild ')+nameOf(e.f)+' ('+STAGES[e.st]+') appears! Watch its hint.');beep(330,.15);
 }
 function coopPick(pk,q='ok'){
@@ -1570,9 +1594,9 @@ function coopTryResolve(){
   const combo=alive('h')&&alive('g')&&pk.h===pk.g&&res.h==='win'&&!stunned?pk.h:null;
   const cover=['h','g'].some(k=>res[k]==='win'&&pk[k]==='guard');
   for(const k of['h','g']){if(!res[k])continue;
-    if(res[k]==='win'||res[k]==='tie'){const h=hitDmg(sd[k],E,pk[k],(res[k]==='tie'?.3:(combo==='attack'||combo==='special'?1.25:1))*qAtk(q[k],sd[k]),res[k]==='tie',q[k]==='crit');ev.push({from:k,to:'e',pk:pk[k],...h,note:res[k]==='tie'?'Clash!':h.note})}}
+    if(res[k]==='win'||res[k]==='tie'){const h=hitDmg(sd[k],E,pk[k],(res[k]==='tie'?.3:(combo==='attack'||combo==='special'?1.25:1))*qAtk(q[k],sd[k]),res[k]==='tie',q[k]==='crit');ev.push({from:k,to:'e',pk:pk[k],...h,note:res[k]==='tie'?(q[k]==='crit'?'Critical Clash!':'Clash!'):h.note})}}
   if(!stunned&&combo!=='guard')for(const k of['h','g']){if(!res[k])continue;
-    if(res[k]==='lose'||res[k]==='tie'){if(res[k]==='lose'&&cover)ev.push({from:'e',to:k,pk:ep,d:0,note:'Covered!'});else{const h=hitDmg(E,sd[k],ep,res[k]==='tie'?.3:TM_Q[q[k]].def,res[k]==='tie');ev.push({from:'e',to:k,pk:ep,...h,note:res[k]==='tie'?'Clash!':h.note})}}}
+    if(res[k]==='lose'||res[k]==='tie'){if(res[k]==='lose'&&cover)ev.push({from:'e',to:k,pk:ep,d:0,note:'Covered!'});else{const h=hitDmg(E,sd[k],ep,res[k]==='tie'?.3:TM_Q[q[k]].def,res[k]==='tie');ev.push({from:'e',to:k,pk:ep,...h,note:res[k]==='tie'?'Clash!':h.d&&q[k]==='crit'?'Perfect Block!':h.d&&q[k]==='great'?'Block!':h.note})}}}
   const r={ev,combo,picks:{...pk},ep,stunned,stunNext:combo==='special'&&Math.random()<.6?1:0};
   C.ep=aiPick(E);r.hint=r.stunNext?'stunned':makeHint(C.ep,E);
   netSend({t:'cturn',r});coopPlay(r);
@@ -1591,14 +1615,14 @@ function coopPlay(r){
       if(e.pk==='special')FX.push({k:'ball',x0:cx(e.from),x1:cx(e.to),a:attrOf(A.f),c:col,t0:T2+200,dur:420});
       beep(e.from==='e'?220:880,.08);
       setTimeout(()=>{if(!C||!C.sides)return;A.anim='idle';A.at=now();const D=sd[e.to];D.hp=Math.max(0,D.hp-e.d);
-        if(e.d){FX.push({k:'burst',x:cx(e.to),c:e.pk==='special'?col:'#fff3b0',big:e.note==='Critical!',t0:now(),dur:420});FX.push({k:'text',x:cx(e.to),txt:'-'+e.d+(e.note?' '+e.note:''),t0:now(),dur:800});beep(120,.08,'square',.08)}
+        if(e.d){if(/Critical/.test(e.note||''))critFX(cx(e.to),undefined,e.note.toUpperCase());FX.push({k:'burst',x:cx(e.to),c:e.pk==='special'?col:'#fff3b0',big:e.note==='Critical!',t0:now(),dur:420});FX.push({k:'text',x:cx(e.to),txt:'-'+e.d+(e.note?' '+e.note:''),t0:now(),dur:800});beep(120,.08,'square',.08)}
         else FX.push({k:'text',x:cx(e.to),txt:e.note||'Miss',t0:now(),dur:800});
         if(D.hp<=0){D.anim='faint';D.at=now()}},480)},t0-T);
   });
   setTimeout(()=>{if(!C||!C.sides)return;
     if(sd.e.hp<=0){C.ph='end';setTimeout(()=>coopBattleEnd(true),1400);return}
     if(sd.h.hp<=0&&sd.g.hp<=0){C.ph='end';setTimeout(()=>coopBattleEnd(false),1400);return}
-    C.ph='choose';C.myPick=null;C.allyPick=null;C.stun=r.stunNext;C.hint=r.hint;
+    C.ph='choose';C.myPick=null;C.allyPick=null;C.stun=r.stunNext;C.hint=r.hint;C.hintTxt=r.hint&&r.hint!=='stunned'?hintText(r.hint):'';
     msg(sd[NET.side].hp<=0?'You are down. Your friend fights on!':r.stunNext?'The enemy is stunned! Free hit this turn.':'Pick a move. Watch the hint!')},(r.combo?500:0)+r.ev.length*700+700);
 }
 function coopBattleEnd(won){
@@ -1624,7 +1648,7 @@ function drawCoop(t){
 }
 function drawCoopBattle(t){
   const sd=C.sides;drawTerrain(200,C.zone);
-  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh)ctx.translate(rand(-4,4),rand(-3,3));
+  const sh=FX.find(f=>f.k==='shake'&&t>=f.t0&&t<f.t0+f.dur);ctx.save();if(sh){const m=sh.big?2.4:1;ctx.translate(rand(-4,4)*m,rand(-3,3)*m)}critZoom(t);
   drawFX(t,'back');
   const ally=sd[otherSide()],me=sd[NET.side];
   drawMon(ally.f,ally.anim,142,196,Math.min(95,BOX[ally.st])*.85,flipFor(true),ally.at,ally.anim!=='faint');
@@ -1637,7 +1661,7 @@ function drawCoopBattle(t){
   {const kn=(S.kills?.[sd.e.f]||0)>=5||!!S.dex?.[sd.e.f],txt=[sd.e.attr,kn?styleOf(sd.e.f):null,sd.e.tag&&sd.e.tag!=='Boss'?sd.e.tag:null].filter(Boolean).join(' · ');
    if(txt){ctx.font='bold 9px system-ui';const w=ctx.measureText(txt).width+10;rrect(314-w,32,w,13,5,sd.e.tag==='Tough!'?'rgba(170,40,40,.85)':'rgba(0,0,0,.45)');ctx.fillStyle='#fff';ctx.fillText(txt,319-w,42)}}
   drawTiming(t);
-  if(C.ph==='choose'&&C.hint){const txt=C.hint==='stunned'?'Stunned!':HINT_TXT[C.hint];ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(250-w/2,50,w,20,8,'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,250,64);ctx.textAlign='left'}
+  if(C.ph==='choose'&&C.hint){const txt=C.hint==='stunned'?'Stunned!':C.hintTxt;ctx.font='bold 11px system-ui';const w=ctx.measureText(txt).width+14;rrect(250-w/2,50,w,20,8,'rgba(255,255,255,.92)');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,250,64);ctx.textAlign='left'}
   if(C.ph==='choose'&&C.allyPick){const txt='Picked '+PN[C.allyPick];ctx.font='bold 10px system-ui';const w=ctx.measureText(txt).width+12;rrect(142-w/2,64,w,17,7,'#ffd34d');ctx.fillStyle='#23140c';ctx.textAlign='center';ctx.fillText(txt,142,76);ctx.textAlign='left'}
 }
 // ---------- panels ----------
