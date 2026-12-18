@@ -339,6 +339,10 @@ function reqOf(t){
   const pct=.3+(h%7)*.05,need=Math.round(CAPS[from]*pct+LEVEL_REQ[from]*LV_STAT*.5);
   return{key,need,battles:3+(h>>3)%4*from,mistakes:Math.max(0,3-((h>>5)%4)),score:pct*10+((h>>3)%4)};
 }
+// Priority fixes: these forms could never win, because another form that needs less always ranked above them.
+// Each now ranks just above its blocker from that Digimon (WarGrowlmon over LavoGaritamon, Rapidmon over Andromon / Monzaemon).
+const RANK_FIX={'tyrannomon>wargrowlmon':4.6,'meramon>wargrowlmon':4.6,'flarerizamon>wargrowlmon':4.6,'guardromon>rapidmon':3.6,'starmon>rapidmon':3.6};
+const rankOf=(src,t)=>RANK_FIX[src+'>'+t]??reqOf(t).score;
 function fallbackOf(src,cands){return cands.slice().sort((a,b)=>reqOf(a).score-reqOf(b).score||a.localeCompare(b))[0]}
 function meets(p,t){const r=reqOf(t);return eff(p,r.key)>=r.need&&p.battles>=r.battles&&p.mistakes<=r.mistakes}
 function canEvolveNow(p){return p.stageT>=STAGE_DUR[p.stage]&&(p.lv||1)>=LEVEL_REQ[p.stage]}
@@ -352,7 +356,7 @@ async function evolve(){
     for(const t of[pref,...nextCands(p.folder,0).sort()].filter(Boolean))if(await hasSprite(t)){target=t;break}}
   if(!target){
     const c=[];for(const t of nextCands(p.folder,p.stage))if(await hasSprite(t))c.push(t);
-    if(c.length){const fb=fallbackOf(p.folder,c),ok=c.filter(t=>t!==fb&&meets(p,t)).sort((a,b)=>reqOf(b).score-reqOf(a).score);target=ok[0]||fb}
+    if(c.length){const fb=fallbackOf(p.folder,c),ok=c.filter(t=>t!==fb&&meets(p,t)).sort((a,b)=>rankOf(p.folder,b)-rankOf(p.folder,a));target=ok[0]||fb}
   }
   if(!target){p.final=true;p.evolving=false;toast(nameOf(p.folder)+' reached its final form!');save();return}
   getAnim(target,'idle');getAnim(target,'attack');
