@@ -698,8 +698,11 @@ function rollDiff(){const r=Math.random();return r<.15?{tag:'Easier',m:rand(.7,.
 function spreadStats(total,f){const at=attrOf(f),h=hashOf(f);
   const w={pow:1,grd:1,spd:1,mnd:1};if(at==='Virus')w.pow=1.6;else if(at==='Vaccine')w.grd=1.6;else if(at==='Data'){w.spd=1.35;w.mnd=1.35}else w[STATK[h%4]]=1.3;
   STATK.forEach(k=>w[k]*=rand(.85,1.15));const ws=statSum(w),o={};STATK.forEach(k=>o[k]=Math.max(1,Math.round(total*w[k]/ws)));return o}
+// "Par": the stat total of a half-trained Digimon at this stage and level. Enemies are built from par, not from your stats,
+// so training puts you ahead (maxed ≈ 2× par) and skipping it leaves you behind.
+const parTotal=(st,lv)=>4*(CAPS[st]*.5+(lv||1)*LV_STAT);
 function oppStats(zone,boss,f){const d=rollDiff(),m=d.m*(1+.05*(zone||0))*(boss?1.3:1);
-  return{...spreadStats(Math.max(8,statSum(effStats(S.pet)))*m,f),lv:Math.max(1,Math.round((S.pet.lv||1)*d.m)),tag:boss?'Boss':d.tag}}
+  return{...spreadStats(Math.max(8,parTotal(S.pet.stage,S.pet.lv))*m,f),lv:Math.max(1,Math.round((S.pet.lv||1)*d.m)),tag:boss?'Boss':d.tag}}
 // Attribute triangle: Vaccine > Virus > Data > Vaccine
 const ATTR_BEAT={Vaccine:'Virus',Virus:'Data',Data:'Vaccine'};
 const attrMult=(w,l)=>ATTR_BEAT[w]===l?1.3:ATTR_BEAT[l]===w?.85:1;
@@ -1392,7 +1395,7 @@ const PEER_LIB='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',RO
 let NET=null;
 function loadPeer(){return window.Peer?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=PEER_LIB;sc.onload=res;sc.onerror=()=>rej(new Error('lib'));document.head.appendChild(sc)})}
 const newCode=()=>[...Array(4)].map(()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]).join('');
-function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,...effStats(p),bond:p.bond,ok:canEvolveNow(p)}}
+function myMon(){const p=S.pet;return{f:p.folder,st:p.stage,lv:p.lv||1,...effStats(p),bond:p.bond,ok:canEvolveNow(p)}}
 function netSend(m){try{NET?.conn?.open&&NET.conn.send(m)}catch(e){}}
 function netClose(){if(!NET)return;const n=NET;NET=null;try{n.conn?.close()}catch(e){}try{n.peer?.destroy()}catch(e){}}
 function netLost(why){if(!NET&&!(B&&B.ctx==='pvp')&&!C)return;netClose();if((B&&B.ctx==='pvp')||C||['netlobby','coop','cbattle'].includes(MODE)){B=null;C=null;setMode('home');msg('')}closePanel();toast(why||'Connection lost')}
@@ -1563,7 +1566,7 @@ async function pickByStage(st){for(let s0=st;s0>=0;s0--){for(const f of shuffle(
 async function makeEnemy(boss){
   let st=Math.max(S.pet.stage,NET.friend.st);if(Math.random()<HIGHER_STAGE_CHANCE)st=Math.min(STAGES.length-1,st+1);
   const r=await pickByStage(st);if(!r)return null;
-  const d=rollDiff(),ref=Math.max(statSum(effStats(S.pet)),statSum(NET.friend)),up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;// enemy scaled to the stronger player
+  const d=rollDiff(),ref=Math.max(parTotal(S.pet.stage,S.pet.lv),parTotal(NET.friend.st,NET.friend.lv||LEVEL_REQ[Math.max(0,NET.friend.st-1)]||1)),up=r.st>Math.max(S.pet.stage,NET.friend.st)?1.15:1;// enemy built from par for the stronger player
   const e={f:r.f,st:r.st,bond:50,boss,cpu:true,tag:boss?'Boss':d.tag,...spreadStats(Math.max(8,ref)*d.m*(1+.05*C.zone)*(boss?1.3:1)*up,r.f)};
   e.max=e.hp=Math.round(maxHP(e)*COOP_HP);return e;
 }
